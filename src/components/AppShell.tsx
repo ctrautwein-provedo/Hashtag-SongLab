@@ -12,6 +12,7 @@ import {
   Sparkles,
   X,
   LayoutGrid,
+  Tractor,
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -79,6 +80,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Song-Board
               </Link>
               <Link
+                href="/farm"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition ${
+                  pathname === "/farm"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "text-stone-600 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-zinc-900"
+                }`}
+              >
+                <Tractor className="w-4 h-4" />
+                SoundFarm
+              </Link>
+              <Link
                 href="/profile"
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition ${
                   pathname === "/profile"
@@ -116,6 +128,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </select>
               </div>
             )}
+
+            <Link
+              href="/farm"
+              title="SoundFarm öffnen"
+              className={`md:hidden p-2 rounded-xl border transition ${
+                pathname === "/farm"
+                  ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : "border-stone-200 dark:border-zinc-800 text-stone-600 dark:text-zinc-300"
+              }`}
+            >
+              <Tractor className="w-4 h-4" />
+            </Link>
 
             <button
               type="button"

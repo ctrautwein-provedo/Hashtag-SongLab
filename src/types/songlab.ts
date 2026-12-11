@@ -28,6 +28,30 @@ export type BadgeId =
   | "polish_pro"
   | "sheet_wizard";
 
+export type FarmItemId =
+  | "chicken"
+  | "sheep"
+  | "pig"
+  | "cow"
+  | "horse"
+  | "fox"
+  | "flowers"
+  | "hay"
+  | "tree"
+  | "pond";
+
+export interface FarmTileItem {
+  itemId: FarmItemId;
+  placedAt: string;
+}
+
+export interface FarmState {
+  xpSpent: number;
+  barnLevel: 1 | 2 | 3;
+  hasStage: boolean;
+  tiles: Record<string, FarmTileItem>; // Schlüssel: "row-col", z. B. "2-3"
+}
+
 export interface BandProfile {
   id: string;
   displayName: string;
@@ -38,6 +62,7 @@ export interface BandProfile {
   xp: number;
   badges: BadgeId[];
   emailNotifications: boolean;
+  farmState?: FarmState;
   createdAt: string;
 }
 

@@ -59,6 +59,15 @@ export function createInitialDemoState(): SongLabState {
         xp: 185,
         badges: ["spark_starter", "team_player", "wordsmith"],
         emailNotifications: true,
+        farmState: {
+          xpSpent: 55,
+          barnLevel: 1,
+          hasStage: false,
+          tiles: {
+            "1-1": { itemId: "chicken", placedAt: hoursAgo(20) },
+            "2-3": { itemId: "sheep", placedAt: hoursAgo(12) },
+          },
+        },
         createdAt: hoursAgo(240),
       },
       {
@@ -71,6 +80,15 @@ export function createInitialDemoState(): SongLabState {
         xp: 210,
         badges: ["spark_starter", "bridge_builder", "wordsmith", "polish_pro"],
         emailNotifications: true,
+        farmState: {
+          xpSpent: 150,
+          barnLevel: 2,
+          hasStage: false,
+          tiles: {
+            "1-2": { itemId: "cow", placedAt: hoursAgo(15) },
+            "3-1": { itemId: "flowers", placedAt: hoursAgo(10) },
+          },
+        },
         createdAt: hoursAgo(238),
       },
       {

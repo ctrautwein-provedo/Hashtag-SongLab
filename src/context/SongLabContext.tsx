@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { createInitialDemoState } from "@/lib/demo-data";
 import { BADGES, XP_REWARDS } from "@/lib/gamification";
+import { normalizeFarmState } from "@/lib/farm";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
 import { createBackupZip } from "@/lib/backup/archive";
 import { saveBackupWithRotation } from "@/lib/backup/storage";
@@ -19,6 +20,7 @@ import type {
   AudioMarker,
   BadgeId,
   BandProfile,
+  FarmState,
   KudoKind,
   MediaAsset,
   MediaFileType,
@@ -65,6 +67,7 @@ interface SongLabContextValue {
     userId: string,
     patch: Partial<Pick<BandProfile, "displayName" | "instruments" | "emailNotifications" | "role">>
   ) => Promise<void>;
+  updateFarmState: (nextFarm: FarmState) => Promise<void>;
   deleteMember: (userId: string) => Promise<void>;
   updateInviteCode: (newCode: string) => Promise<void>;
 
@@ -311,6 +314,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             xp: p.xp ?? 0,
             badges: p.badges ?? [],
             emailNotifications: p.email_notifications ?? true,
+            farmState: normalizeFarmState(p.farm_state),
             createdAt: p.created_at,
           })),
           songs: (songsRes.data ?? []).map((s) => ({
@@ -753,6 +757,26 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       pushToast("Profil gespeichert");
     },
     [isDemoMode, pushToast]
+  );
+
+  const updateFarmState = useCallback(
+    async (nextFarm: FarmState) => {
+      if (!currentUser) return;
+      setState((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) =>
+          p.id === currentUser.id ? { ...p, farmState: nextFarm } : p
+        ),
+      }));
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("profiles")
+          .update({ farm_state: nextFarm })
+          .eq("id", currentUser.id);
+      }
+    },
+    [currentUser, isDemoMode]
   );
 
   const deleteMember = useCallback(
@@ -2030,6 +2054,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         registerMember,
         logout,
         updateProfile,
+        updateFarmState,
         deleteMember,
         updateInviteCode,
         createSong,
