@@ -72,13 +72,13 @@ export interface BandLevelInfo {
   progressPercent: number;
 }
 
-const BAND_LEVELS = [
+export const BAND_LEVELS = [
   { level: 1, title: "Proberaum-Funken", minXp: 0 },
-  { level: 2, title: "Stötteritz-Vibe", minXp: 250 },
-  { level: 3, title: "Marienkirche-Groove", minXp: 600 },
-  { level: 4, title: "Sommerkonzert-Crew", minXp: 1100 },
-  { level: 5, title: "PAX-Headliner", minXp: 1800 },
-  { level: 6, title: "#Hashtag Legenden", minXp: 2800 },
+  { level: 2, title: "Stötteritz-Vibe", minXp: 400 },
+  { level: 3, title: "Marienkirche-Groove", minXp: 800 },
+  { level: 4, title: "Sommerkonzert-Crew", minXp: 1500 },
+  { level: 5, title: "PAX-Headliner", minXp: 2000 },
+  { level: 6, title: "#Hashtag Legenden", minXp: 2500 },
 ];
 
 export function getBandLevel(totalXp: number): BandLevelInfo {

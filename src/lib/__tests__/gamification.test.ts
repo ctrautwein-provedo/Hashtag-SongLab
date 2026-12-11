@@ -12,21 +12,21 @@ describe("Gamification Engine", () => {
     const lvl = getBandLevel(0);
     expect(lvl.level).toBe(1);
     expect(lvl.title).toBe("Proberaum-Funken");
-    expect(lvl.nextXp).toBe(250);
+    expect(lvl.nextXp).toBe(400);
     expect(lvl.progressPercent).toBe(0);
   });
 
   it("berechnet mittlere Band-Level und Prozentwerte korrekt", () => {
-    const lvl1Half = getBandLevel(125);
+    const lvl1Half = getBandLevel(200);
     expect(lvl1Half.level).toBe(1);
     expect(lvl1Half.progressPercent).toBe(50);
 
-    const lvl2 = getBandLevel(250);
+    const lvl2 = getBandLevel(400);
     expect(lvl2.level).toBe(2);
     expect(lvl2.title).toBe("Stötteritz-Vibe");
     expect(lvl2.progressPercent).toBe(0);
 
-    const lvl5 = getBandLevel(1800);
+    const lvl5 = getBandLevel(2000);
     expect(lvl5.level).toBe(5);
     expect(lvl5.title).toBe("PAX-Headliner");
   });

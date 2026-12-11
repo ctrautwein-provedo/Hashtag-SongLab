@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { createInitialDemoState } from "@/lib/demo-data";
 import { BADGES, XP_REWARDS } from "@/lib/gamification";
-import { normalizeFarmState } from "@/lib/farm";
+import { getNewlyUnlockedBandAnimals, normalizeFarmState } from "@/lib/farm";
 import {
   createInitialOnboardingState,
   normalizeOnboardingState,
@@ -499,6 +499,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       const unlocked: BadgeId[] = [];
       let updatedXp: number | null = null;
       let updatedBadges: BadgeId[] | null = null;
+      const prevBandXp = prev.profiles.reduce((sum, p) => sum + p.xp, 0);
 
       const nextProfiles = prev.profiles.map((p) => {
         if (p.id !== actorId) return p;
@@ -517,6 +518,20 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           badges: newBadges,
         };
       });
+
+      if (xpDelta > 0) {
+        const nextBandXp = nextProfiles.reduce((sum, p) => sum + p.xp, 0);
+        const unlockedAnimals = getNewlyUnlockedBandAnimals(
+          prevBandXp,
+          nextBandXp
+        );
+        for (const animal of unlockedAnimals) {
+          pushToast(
+            `🎉 Band-Meilenstein erreicht!`,
+            `Neues Farm-Tier für alle freigeschaltet: ${animal.emoji} ${animal.name}`
+          );
+        }
+      }
 
       if (unlocked.length > 0 && actorId === currentUserId) {
         for (const b of unlocked) {
@@ -1700,6 +1715,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       };
 
       setState((prev) => {
+        const beforeKudoBandXp = prev.profiles.reduce((sum, p) => sum + p.xp, 0);
         const withKudo: SongLabState = {
           ...prev,
           kudos: [...prev.kudos, newKudo],
@@ -1710,6 +1726,19 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             return p;
           }),
         };
+        const afterReceiveBandXp = withKudo.profiles.reduce(
+          (sum, p) => sum + p.xp,
+          0
+        );
+        for (const animal of getNewlyUnlockedBandAnimals(
+          beforeKudoBandXp,
+          afterReceiveBandXp
+        )) {
+          pushToast(
+            `🎉 Band-Meilenstein erreicht!`,
+            `Neues Farm-Tier für alle freigeschaltet: ${animal.emoji} ${animal.name}`
+          );
+        }
         return rewardUser(withKudo, actorId, XP_REWARDS.giveKudo, ["polish_pro"]);
       });
 

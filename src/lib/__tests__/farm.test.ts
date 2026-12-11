@@ -5,7 +5,10 @@ import {
   countFarmAnimals,
   createEmptyFarmState,
   getAvailableFarmXp,
+  getBandMilestoneAnimals,
   getMaxAnimals,
+  getNewlyUnlockedBandAnimals,
+  getNextLockedBandAnimal,
   normalizeFarmState,
   sellTileItem,
   upgradeBarn,
@@ -91,5 +94,53 @@ describe("#Hashtag SoundFarm Spiellogik", () => {
     expect(normalized.barnLevel).toBe(1);
     expect(normalized.xpSpent).toBe(0);
     expect(Object.keys(normalized.tiles)).toEqual(["0-0"]);
+  });
+
+  it("sperrt Band-Meilenstein-Tiere unterhalb von minBandXp und gibt sie danach frei", () => {
+    const farm = createEmptyFarmState();
+
+    // Groove-Alpaka braucht 400 Band-XP -> bei 350 Band-XP gesperrt
+    const blocked = buyAndPlaceItem(100, farm, "alpaca", "0-0", 350);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error).toContain("Band-XP");
+
+    // Ab 400 Band-XP freigeschaltet und ab Stall-Stufe 1 kaufbar
+    const unlocked = buyAndPlaceItem(100, farm, "alpaca", "0-0", 400);
+    expect(unlocked.ok).toBe(true);
+    expect(unlocked.nextState!.tiles["0-0"].itemId).toBe("alpaca");
+    expect(unlocked.nextState!.xpSpent).toBe(45);
+
+    // #Hashtag-Einhorn braucht 2500 Band-XP
+    expect(buyAndPlaceItem(300, farm, "unicorn", "0-1", 2499).ok).toBe(false);
+    expect(buyAndPlaceItem(300, farm, "unicorn", "0-1", 2500).ok).toBe(true);
+  });
+
+  it("ermittelt neu freigeschaltete Tiere exakt beim Überschreiten der Band-Meilensteine", () => {
+    expect(
+      getNewlyUnlockedBandAnimals(380, 410).map((a) => a.id)
+    ).toEqual(["alpaca"]);
+    expect(getNewlyUnlockedBandAnimals(400, 450)).toEqual([]);
+    expect(
+      getNewlyUnlockedBandAnimals(350, 850).map((a) => a.id)
+    ).toEqual(["alpaca", "owl"]);
+    expect(
+      getNewlyUnlockedBandAnimals(2400, 2500).map((a) => a.id)
+    ).toEqual(["unicorn"]);
+  });
+
+  it("liefert jeweils das nächste noch gesperrte Band-Meilenstein-Tier", () => {
+    expect(getBandMilestoneAnimals().map((a) => a.id)).toEqual([
+      "alpaca",
+      "owl",
+      "flamingo",
+      "lion",
+      "unicorn",
+    ]);
+    expect(getNextLockedBandAnimal(0)?.id).toBe("alpaca");
+    expect(getNextLockedBandAnimal(400)?.id).toBe("owl");
+    expect(getNextLockedBandAnimal(800)?.id).toBe("flamingo");
+    expect(getNextLockedBandAnimal(1500)?.id).toBe("lion");
+    expect(getNextLockedBandAnimal(2000)?.id).toBe("unicorn");
+    expect(getNextLockedBandAnimal(2500)).toBeNull();
   });
 });

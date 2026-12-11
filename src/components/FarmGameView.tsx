@@ -10,6 +10,7 @@ import {
   Trash2,
   Lock,
   PartyPopper,
+  Trophy,
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import {
@@ -21,13 +22,17 @@ import {
   FARM_COLS,
   FARM_ROWS,
   getAvailableFarmXp,
+  getBandMilestoneAnimals,
   getMaxAnimals,
+  getNextLockedBandAnimal,
+  isItemUnlockedByBand,
   normalizeFarmState,
   sellTileItem,
   STAGE_UPGRADE_COST,
   tileKey,
   upgradeBarn,
 } from "@/lib/farm";
+import { getBandLevel } from "@/lib/gamification";
 import type { FarmItemId } from "@/types/songlab";
 
 export function FarmGameView() {
@@ -55,6 +60,11 @@ export function FarmGameView() {
     [state.profiles, viewingUserId, currentUser]
   );
 
+  const totalBandXp = useMemo(
+    () => state.profiles.reduce((sum, p) => sum + p.xp, 0),
+    [state.profiles]
+  );
+
   if (!currentUser || !viewedProfile) return null;
 
   const isOwnFarm = viewedProfile.id === currentUser.id;
@@ -63,6 +73,18 @@ export function FarmGameView() {
   const animalCount = countFarmAnimals(farm);
   const maxAnimals = getMaxAnimals(farm);
   const barnInfo = BARN_UPGRADES[farm.barnLevel];
+  const bandLevel = getBandLevel(totalBandXp);
+  const milestoneAnimals = getBandMilestoneAnimals();
+  const unlockedMilestoneCount = milestoneAnimals.filter((item) =>
+    isItemUnlockedByBand(item, totalBandXp)
+  ).length;
+  const nextMilestoneAnimal = getNextLockedBandAnimal(totalBandXp);
+  const nextMilestonePercent = nextMilestoneAnimal?.minBandXp
+    ? Math.min(
+        100,
+        Math.round((totalBandXp / nextMilestoneAnimal.minBandXp) * 100)
+      )
+    : 100;
 
   const findFirstFreeTile = (): string | null => {
     for (let r = 0; r < FARM_ROWS; r++) {
@@ -100,7 +122,13 @@ export function FarmGameView() {
       return;
     }
 
-    const res = buyAndPlaceItem(currentUser.xp, farm, itemId, targetKey);
+    const res = buyAndPlaceItem(
+      currentUser.xp,
+      farm,
+      itemId,
+      targetKey,
+      totalBandXp
+    );
     if (!res.ok || !res.nextState) {
       pushToast("Nicht möglich", res.error);
       return;
@@ -243,6 +271,40 @@ export function FarmGameView() {
                 Farm-Jam starten!
               </button>
             )}
+          </div>
+        </div>
+
+        {/* Band-Meilenstein-Fortschrittsleiste */}
+        <div className="mt-4 pt-4 border-t border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs">
+            <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+            {nextMilestoneAnimal && nextMilestoneAnimal.minBandXp ? (
+              <span>
+                <strong>
+                  Band-Level {bandLevel.level} ({bandLevel.title}):
+                </strong>{" "}
+                {totalBandXp} / {nextMilestoneAnimal.minBandXp} Band-XP →
+                Nächstes Band-Tier:{" "}
+                <strong className="text-amber-700 dark:text-amber-300">
+                  {nextMilestoneAnimal.emoji} {nextMilestoneAnimal.name}
+                </strong>{" "}
+                <span className="text-stone-500 dark:text-zinc-400">
+                  ({unlockedMilestoneCount}/{milestoneAnimals.length} frei)
+                </span>
+              </span>
+            ) : (
+              <span>
+                <strong>Band-Level {bandLevel.level}:</strong> Alle{" "}
+                {milestoneAnimals.length} Band-Meilenstein-Tiere freigeschaltet!
+                🎉
+              </span>
+            )}
+          </div>
+          <div className="w-full sm:w-56 h-2 rounded-full bg-stone-200/80 dark:bg-zinc-800 overflow-hidden shrink-0">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-500"
+              style={{ width: `${nextMilestonePercent}%` }}
+            />
           </div>
         </div>
       </section>
@@ -466,8 +528,14 @@ export function FarmGameView() {
           ) : (
             <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
               {catalogList.map((item) => {
-                const locked = farm.barnLevel < item.minBarnLevel;
+                const barnLocked = farm.barnLevel < item.minBarnLevel;
+                const bandLocked = !isItemUnlockedByBand(item, totalBandXp);
+                const locked = barnLocked || bandLocked;
                 const canAfford = availableXp >= item.cost;
+                const missingBandXp =
+                  item.minBandXp !== undefined
+                    ? Math.max(0, item.minBandXp - totalBandXp)
+                    : 0;
                 return (
                   <div
                     key={item.id}
@@ -480,13 +548,22 @@ export function FarmGameView() {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-2xl shrink-0">{item.emoji}</span>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">
-                          {item.name}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold truncate">
+                            {item.name}
+                          </span>
+                          {item.milestoneLevel && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                              🏆 Lv.{item.milestoneLevel}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-stone-500 dark:text-zinc-400 truncate">
-                          {locked
-                            ? `Ab Stall-Stufe ${item.minBarnLevel}`
-                            : item.tagline}
+                          {bandLocked
+                            ? `Noch ${missingBandXp} Band-XP (ab ${item.minBandXp} Band-XP)`
+                            : barnLocked
+                              ? `Ab Stall-Stufe ${item.minBarnLevel}`
+                              : item.tagline}
                         </div>
                       </div>
                     </div>

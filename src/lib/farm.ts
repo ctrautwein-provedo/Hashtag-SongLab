@@ -1,4 +1,5 @@
 import type { FarmItemId, FarmState, FarmTileItem } from "@/types/songlab";
+import { BAND_LEVELS } from "@/lib/gamification";
 
 export const FARM_ROWS = 5;
 export const FARM_COLS = 6;
@@ -10,6 +11,9 @@ export interface FarmCatalogItem {
   category: "animal" | "deco";
   cost: number;
   minBarnLevel: 1 | 2 | 3;
+  minBandXp?: number;
+  milestoneLevel?: number;
+  milestoneTitle?: string;
   tagline: string;
   petQuotes: string[];
 }
@@ -91,6 +95,86 @@ export const FARM_CATALOG: Record<FarmItemId, FarmCatalogItem> = {
     petQuotes: [
       "Eine hohe Liegestimme im letzten Refrain – pures Gold!",
       "Leise, ehrlich und voller Gefühl.",
+    ],
+  },
+  alpaca: {
+    id: "alpaca",
+    name: "Groove-Alpaka",
+    emoji: "🦙",
+    category: "animal",
+    cost: 45,
+    minBarnLevel: 1,
+    minBandXp: BAND_LEVELS[1].minXp,
+    milestoneLevel: BAND_LEVELS[1].level,
+    milestoneTitle: BAND_LEVELS[1].title,
+    tagline: "Gemeinsam im Stötteritz-Vibe erspielt",
+    petQuotes: [
+      "Fluffiger Beat, gemeinsame Power – Stötteritz-Vibe!",
+      `Seit die Band ${BAND_LEVELS[1].minXp} XP geknackt hat, wippt mein Schopf im Takt!`,
+    ],
+  },
+  owl: {
+    id: "owl",
+    name: "Nachtproben-Eule",
+    emoji: "🦉",
+    category: "animal",
+    cost: 65,
+    minBarnLevel: 1,
+    minBandXp: BAND_LEVELS[2].minXp,
+    milestoneLevel: BAND_LEVELS[2].level,
+    milestoneTitle: BAND_LEVELS[2].title,
+    tagline: "Wacht über späte Songwriting-Sessions",
+    petQuotes: [
+      "Schuhu! Auch um 22 Uhr entstehen noch starke Bridges.",
+      "Marienkirche-Groove steht – alle Ohren auf Empfang!",
+    ],
+  },
+  flamingo: {
+    id: "flamingo",
+    name: "Sommerkonzert-Flamingo",
+    emoji: "🦩",
+    category: "animal",
+    cost: 90,
+    minBarnLevel: 1,
+    minBandXp: BAND_LEVELS[3].minXp,
+    milestoneLevel: BAND_LEVELS[3].level,
+    milestoneTitle: BAND_LEVELS[3].title,
+    tagline: "Steht auf einem Bein und hält das Tempo",
+    petQuotes: [
+      "Pink, stolz und bereit für die Sommerkonzert-Bühne!",
+      `Die Crew hat ${BAND_LEVELS[3].minXp} Band-XP geknackt – jetzt wird gefeiert!`,
+    ],
+  },
+  lion: {
+    id: "lion",
+    name: "PAX-Löwe",
+    emoji: "🦁",
+    category: "animal",
+    cost: 120,
+    minBarnLevel: 1,
+    minBandXp: BAND_LEVELS[4].minXp,
+    milestoneLevel: BAND_LEVELS[4].level,
+    milestoneTitle: BAND_LEVELS[4].title,
+    tagline: "Satter Open-Air-Sound für die ganze Band",
+    petQuotes: [
+      "Roaaar! Klingt wie ein Headliner beim PAX Open Air!",
+      `${BAND_LEVELS[4].minXp} Band-XP – dieser Sound trägt bis in die letzte Reihe!`,
+    ],
+  },
+  unicorn: {
+    id: "unicorn",
+    name: "#Hashtag-Einhorn",
+    emoji: "🦄",
+    category: "animal",
+    cost: 160,
+    minBarnLevel: 1,
+    minBandXp: BAND_LEVELS[5].minXp,
+    milestoneLevel: BAND_LEVELS[5].level,
+    milestoneTitle: BAND_LEVELS[5].title,
+    tagline: `Legendäres Band-Maskottchen ab ${BAND_LEVELS[5].minXp} Band-XP`,
+    petQuotes: [
+      `${BAND_LEVELS[5].minXp} Band-XP – ihr seid echte #Hashtag Legenden!`,
+      "Glitzer über Stötteritz und ein Chorus für die Ewigkeit!",
     ],
   },
   flowers: {
@@ -209,16 +293,60 @@ export interface FarmActionResult {
   nextState?: FarmState;
 }
 
+export function isItemUnlockedByBand(
+  item: FarmCatalogItem,
+  totalBandXp: number
+): boolean {
+  if (item.minBandXp === undefined) return true;
+  return totalBandXp >= item.minBandXp;
+}
+
+export function getBandMilestoneAnimals(): FarmCatalogItem[] {
+  return Object.values(FARM_CATALOG)
+    .filter((item) => item.minBandXp !== undefined)
+    .sort((a, b) => (a.minBandXp ?? 0) - (b.minBandXp ?? 0));
+}
+
+export function getNextLockedBandAnimal(
+  totalBandXp: number
+): FarmCatalogItem | null {
+  return (
+    getBandMilestoneAnimals().find(
+      (item) => !isItemUnlockedByBand(item, totalBandXp)
+    ) ?? null
+  );
+}
+
+export function getNewlyUnlockedBandAnimals(
+  prevBandXp: number,
+  nextBandXp: number
+): FarmCatalogItem[] {
+  if (nextBandXp <= prevBandXp) return [];
+  return getBandMilestoneAnimals().filter(
+    (item) =>
+      item.minBandXp !== undefined &&
+      prevBandXp < item.minBandXp &&
+      nextBandXp >= item.minBandXp
+  );
+}
+
 export function buyAndPlaceItem(
   totalXp: number,
   farm: FarmState,
   itemId: FarmItemId,
-  key: string
+  key: string,
+  totalBandXp = 0
 ): FarmActionResult {
   const item = FARM_CATALOG[itemId];
   if (!item) return { ok: false, error: "Unbekanntes Farm-Item." };
   if (farm.tiles[key]) {
     return { ok: false, error: "Dieses Feld ist bereits belegt." };
+  }
+  if (!isItemUnlockedByBand(item, totalBandXp)) {
+    return {
+      ok: false,
+      error: `Band-Meilenstein benötigt: ${item.minBandXp} Band-XP (aktuell ${totalBandXp} Band-XP).`,
+    };
   }
   if (farm.barnLevel < item.minBarnLevel) {
     return {
