@@ -62,9 +62,17 @@ export function MediaHubTab({ songId }: MediaHubTabProps) {
   // Mikrofon-Direktaufnahme
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [recordError, setRecordError] = useState<string | null>(null);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
+  const [activeMicLabel, setActiveMicLabel] = useState<string>("");
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const sections = useMemo(
     () =>
@@ -109,19 +117,155 @@ export function MediaHubTab({ songId }: MediaHubTabProps) {
     }
   };
 
+  const cleanupAudioMonitoring = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setAudioLevel(0);
+  };
+
+  const pickSupportedAudioMime = (): string => {
+    if (typeof MediaRecorder === "undefined") return "";
+    const candidates = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg;codecs=opus",
+      "audio/ogg",
+    ];
+    for (const mime of candidates) {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    }
+    return "";
+  };
+
   const startRecording = async () => {
+    setRecordError(null);
+
+    if (
+      typeof window === "undefined" ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== "function"
+    ) {
+      const msg = !window.isSecureContext
+        ? "Mikrofonzugriff erfordert HTTPS (oder localhost). Öffne die App über https:// oder lade eine Sprachmemo als Datei hoch."
+        : "Dein Browser unterstützt keine Mikrofonaufnahme. Bitte lade stattdessen eine MP3/M4A-Datei hoch.";
+      setRecordError(msg);
+      pushToast("Mikrofon nicht verfügbar", msg);
+      return;
+    }
+
+    if (typeof MediaRecorder === "undefined") {
+      const msg =
+        "MediaRecorder wird von diesem Browser nicht unterstützt. Bitte lade eine Audio-Datei hoch.";
+      setRecordError(msg);
+      pushToast("Aufnahme nicht unterstützt", msg);
+      return;
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const audioConstraint: MediaTrackConstraints | boolean = selectedDeviceId
+        ? {
+            deviceId: { exact: selectedDeviceId },
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: true,
+          }
+        : {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: true,
+          };
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraint,
+      });
+      streamRef.current = stream;
+
+      const track = stream.getAudioTracks()[0];
+      setActiveMicLabel(track?.label || "Standard-Mikrofon");
+
+      // Verfügbare Mikrofone nach erteilter Berechtigung auflisten
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        setAudioDevices(devices.filter((d) => d.kind === "audioinput"));
+      } catch {
+        // optional
+      }
+
+      // Live-Pegelanzeige (VU-Meter) starten
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        const ctx = new AudioCtx();
+        if (ctx.state === "suspended") {
+          await ctx.resume();
+        }
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        audioCtxRef.current = ctx;
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        const updateMeter = () => {
+          analyser.getByteTimeDomainData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            const v = (dataArray[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / dataArray.length);
+          setAudioLevel(Math.min(100, Math.round(rms * 350)));
+          rafRef.current = requestAnimationFrame(updateMeter);
+        };
+        rafRef.current = requestAnimationFrame(updateMeter);
+      } catch {
+        // VU-Meter ist optional, Aufnahme läuft trotzdem
+      }
+
+      const preferredMime = pickSupportedAudioMime();
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
       chunksRef.current = [];
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
+        if (e.data && e.data.size > 0) {
+          chunksRef.current.push(e.data);
+        }
       };
-      recorder.onstop = async () => {
+
+      recorder.onerror = () => {
+        setRecordError("Während der Aufnahme ist ein Browser-Fehler aufgetreten.");
+        cleanupAudioMonitoring();
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, {
-          type: recorder.mimeType || "audio/webm",
-        });
+        setIsRecording(false);
+      };
+
+      recorder.onstop = async () => {
+        cleanupAudioMonitoring();
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+
+        const finalMime = recorder.mimeType || preferredMime || "audio/webm";
+        const blob = new Blob(chunksRef.current, { type: finalMime });
+
+        if (blob.size === 0) {
+          const msg =
+            "Es wurde kein Ton aufgezeichnet (0 Bytes). Prüfe bitte dein ausgewähltes Mikrofon oder die Browser-Berechtigung.";
+          setRecordError(msg);
+          pushToast("Leere Aufnahme", msg);
+          return;
+        }
+
         await addMediaAsset({
           songId,
           sectionId: sectionId || null,
@@ -132,7 +276,7 @@ export function MediaHubTab({ songId }: MediaHubTabProps) {
               minute: "2-digit",
             })})`,
           fileType: "audio",
-          mimeType: blob.type || "audio/webm",
+          mimeType: finalMime,
           file: blob,
           instruments:
             instruments.length > 0
@@ -141,24 +285,55 @@ export function MediaHubTab({ songId }: MediaHubTabProps) {
         });
         setTitle("");
       };
-      recorder.start();
+
+      // Timeslice (250ms) sorgt dafür, dass Daten zuverlässig gestreamt werden
+      recorder.start(250);
       recorderRef.current = recorder;
       setIsRecording(true);
       setRecordSeconds(0);
       timerRef.current = setInterval(() => {
         setRecordSeconds((s) => s + 1);
       }, 1000);
-    } catch {
-      pushToast(
-        "Mikrofon nicht verfügbar",
-        "Bitte erlaube den Mikrofonzugriff im Browser oder lade eine MP3/M4A-Datei hoch."
-      );
+    } catch (err) {
+      cleanupAudioMonitoring();
+      const name = err instanceof Error ? err.name : "";
+      let msg =
+        "Bitte erlaube den Mikrofonzugriff in der Adressleiste deines Browsers oder lade eine MP3/M4A-Datei hoch.";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        msg =
+          "Mikrofonzugriff wurde blockiert. Klicke auf das Schloss-/Einstellungs-Symbol links neben der URL und erlaube das Mikrofon.";
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        msg =
+          "Kein Mikrofon gefunden. Bitte schließe ein Mikrofon an oder prüfe deine Systemeinstellungen.";
+      } else if (name === "NotReadableError" || name === "TrackStartError") {
+        msg =
+          "Das Mikrofon wird bereits von einer anderen App blockiert oder konnte nicht gestartet werden.";
+      } else if (err instanceof Error && err.message) {
+        msg = `Mikrofon-Fehler: ${err.message}`;
+      }
+      setRecordError(msg);
+      pushToast("Mikrofon nicht verfügbar", msg);
     }
   };
 
   const stopRecording = () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    recorderRef.current?.stop();
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    const rec = recorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try {
+        rec.requestData();
+      } catch {
+        // nicht von allen Browsern benötigt
+      }
+      rec.stop();
+    } else if (streamRef.current) {
+      cleanupAudioMonitoring();
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
     setIsRecording(false);
   };
 
@@ -177,7 +352,7 @@ export function MediaHubTab({ songId }: MediaHubTabProps) {
 
           <button
             type="button"
-            onClick={isRecording ? stopRecording : startRecording}
+            onClick={isRecording ? stopRecording : () => void startRecording()}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               isRecording
                 ? "bg-rose-500 hover:bg-rose-400 text-white animate-pulse"
@@ -197,6 +372,53 @@ export function MediaHubTab({ songId }: MediaHubTabProps) {
             )}
           </button>
         </div>
+
+        {/* Live-Aufnahme-Status & Pegelanzeige */}
+        {isRecording && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+                Aufnahme läuft ({recordSeconds}s) · {activeMicLabel}
+              </span>
+              <span className="text-[11px] text-stone-500 dark:text-zinc-400">
+                Pegel: {audioLevel}%
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-stone-200 dark:bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-500 transition-all duration-75"
+                style={{ width: `${Math.max(3, audioLevel)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {audioDevices.length > 1 && !isRecording && (
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-stone-500 dark:text-zinc-400 shrink-0">
+              Mikrofon:
+            </span>
+            <select
+              value={selectedDeviceId}
+              onChange={(e) => setSelectedDeviceId(e.target.value)}
+              className="flex-1 px-2.5 py-1.5 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs"
+            >
+              <option value="">Standard-Mikrofon</option>
+              {audioDevices.map((d, i) => (
+                <option key={d.deviceId || i} value={d.deviceId}>
+                  {d.label || `Mikrofon ${i + 1}`}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {recordError && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs p-3">
+            {recordError}
+          </div>
+        )}
 
         <form onSubmit={handleUploadSubmit} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

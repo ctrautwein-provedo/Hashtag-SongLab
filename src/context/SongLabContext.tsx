@@ -1314,15 +1314,26 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         } else {
           const supabase = getSupabaseBrowserClient();
           if (supabase) {
+            const mimeExt = input.mimeType.includes("mp4")
+              ? "m4a"
+              : input.mimeType.includes("ogg")
+                ? "ogg"
+                : input.mimeType.includes("wav")
+                  ? "wav"
+                  : input.mimeType.includes("mpeg")
+                    ? "mp3"
+                    : "webm";
             const ext =
               input.file instanceof File
-                ? input.file.name.split(".").pop() || "bin"
-                : "webm";
+                ? input.file.name.split(".").pop() || mimeExt
+                : mimeExt;
             const storagePath = `${input.songId}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
             const { error } = await supabase.storage
               .from("song-media")
               .upload(storagePath, input.file, { contentType: input.mimeType });
-            if (!error) {
+            if (error) {
+              pushToast("Upload fehlgeschlagen", error.message);
+            } else {
               const { data } = supabase.storage
                 .from("song-media")
                 .getPublicUrl(storagePath);
