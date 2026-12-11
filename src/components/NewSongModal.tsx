@@ -111,7 +111,7 @@ export function NewSongModal({ open, onClose }: NewSongModalProps) {
               Die Idee / Botschaft
             </label>
             <RichTextEditor
-              rows={4}
+              rows={3}
               value={idea}
               onChange={setIdea}
               placeholder="Worum geht's im Song? Nutze die Toolbar für Fett, Listen, Zitate oder Links..."
@@ -209,7 +209,7 @@ export function NewSongModal({ open, onClose }: NewSongModalProps) {
               Notizen / Referenzen (optional)
             </label>
             <RichTextEditor
-              rows={3}
+              rows={2}
               compact
               value={notes}
               onChange={setNotes}

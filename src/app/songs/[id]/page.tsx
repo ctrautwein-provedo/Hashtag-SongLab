@@ -15,7 +15,11 @@ import {
   Users,
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
-import { SONG_STATUS_META } from "@/lib/gamification";
+import {
+  GENRE_SUGGESTIONS,
+  SONG_STATUS_META,
+  VIBE_SUGGESTIONS,
+} from "@/lib/gamification";
 import { LyricsEditorTab } from "@/components/LyricsEditorTab";
 import { MediaHubTab } from "@/components/MediaHubTab";
 import { QuestsDiscussionTab } from "@/components/QuestsDiscussionTab";
@@ -51,6 +55,9 @@ export default function SongDetailPage() {
 
   const [draftTitle, setDraftTitle] = useState(song?.title ?? "");
   const [draftIdea, setDraftIdea] = useState(song?.idea ?? "");
+  const [draftGenres, setDraftGenres] = useState<string[]>(song?.genres ?? []);
+  const [draftCustomGenre, setDraftCustomGenre] = useState("");
+  const [draftVibes, setDraftVibes] = useState<string[]>(song?.vibes ?? []);
   const [draftKey, setDraftKey] = useState(song?.musicalKey ?? "");
   const [draftBpm, setDraftBpm] = useState(song?.bpm ? String(song.bpm) : "");
   const [draftNotes, setDraftNotes] = useState(song?.notes ?? "");
@@ -137,13 +144,19 @@ export default function SongDetailPage() {
 
   const handleSaveMeta = async (e: React.FormEvent) => {
     e.preventDefault();
+    const finalGenres = draftCustomGenre.trim()
+      ? Array.from(new Set([...draftGenres, draftCustomGenre.trim()]))
+      : draftGenres;
     await updateSong(song.id, {
       title: draftTitle.trim() || song.title,
       idea: draftIdea,
+      genres: finalGenres,
+      vibes: draftVibes,
       musicalKey: draftKey,
       bpm: draftBpm ? Number(draftBpm) : null,
       notes: draftNotes,
     });
+    setDraftCustomGenre("");
     setEditingMeta(false);
     pushToast("Song-Steckbrief aktualisiert");
   };
@@ -224,11 +237,78 @@ export default function SongDetailPage() {
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 font-bold text-lg"
                 />
                 <RichTextEditor
-                  rows={4}
+                  rows={3}
                   value={draftIdea}
                   onChange={setDraftIdea}
                   placeholder="Idee / Botschaft formatieren..."
                 />
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                    Musikstil / Genre
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Array.from(new Set([...GENRE_SUGGESTIONS, ...draftGenres])).map((g) => {
+                      const active = draftGenres.includes(g);
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() =>
+                            setDraftGenres((prev) =>
+                              prev.includes(g)
+                                ? prev.filter((x) => x !== g)
+                                : [...prev, g]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                            active
+                              ? "bg-amber-500 text-zinc-950 border-amber-500"
+                              : "bg-stone-50 dark:bg-zinc-950 border-stone-200 dark:border-zinc-700 text-stone-600 dark:text-zinc-300"
+                          }`}
+                        >
+                          {g}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={draftCustomGenre}
+                    onChange={(e) => setDraftCustomGenre(e.target.value)}
+                    placeholder="Eigenes Genre ergänzen (optional)..."
+                    className="w-full px-3 py-1.5 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                    Stimmung / Vibe
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Array.from(new Set([...VIBE_SUGGESTIONS, ...draftVibes])).map((v) => {
+                      const active = draftVibes.includes(v);
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() =>
+                            setDraftVibes((prev) =>
+                              prev.includes(v)
+                                ? prev.filter((x) => x !== v)
+                                : [...prev, v]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                            active
+                              ? "bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-500/50"
+                              : "bg-stone-50 dark:bg-zinc-950 border-stone-200 dark:border-zinc-700 text-stone-600 dark:text-zinc-300"
+                          }`}
+                        >
+                          #{v}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
@@ -280,6 +360,9 @@ export default function SongDetailPage() {
                     onClick={() => {
                       setDraftTitle(song.title);
                       setDraftIdea(song.idea);
+                      setDraftGenres(song.genres);
+                      setDraftCustomGenre("");
+                      setDraftVibes(song.vibes);
                       setDraftKey(song.musicalKey);
                       setDraftBpm(song.bpm ? String(song.bpm) : "");
                       setDraftNotes(song.notes);
