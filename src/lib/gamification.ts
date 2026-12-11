@@ -1,4 +1,12 @@
-import type { BadgeId, KudoKind, SectionType, SongStatus } from "@/types/songlab";
+import type {
+  BadgeId,
+  BandProfile,
+  Kudo,
+  KudoKind,
+  SectionType,
+  SongLabState,
+  SongStatus,
+} from "@/types/songlab";
 
 export interface BadgeDefinition {
   id: BadgeId;
@@ -200,3 +208,196 @@ export const VIBE_SUGGESTIONS = [
   "sommerlich",
   "ehrlich",
 ];
+
+// ============================================================================
+// XP-Abzug bei gelöschten Einträgen (XP können niemals negativ werden)
+// ============================================================================
+
+function addDeduction(
+  map: Record<string, number>,
+  userId: string | undefined,
+  amount: number
+) {
+  if (!userId || amount <= 0) return;
+  map[userId] = (map[userId] ?? 0) + amount;
+}
+
+export function applyXpDeductions(
+  profiles: BandProfile[],
+  deductions: Record<string, number>
+): BandProfile[] {
+  return profiles.map((p) => {
+    const delta = deductions[p.id] ?? 0;
+    if (delta <= 0) return p;
+    return {
+      ...p,
+      xp: Math.max(0, p.xp - delta),
+    };
+  });
+}
+
+export function sumXpDeductions(deductions: Record<string, number>): number {
+  return Object.values(deductions).reduce((sum, val) => sum + val, 0);
+}
+
+export function calculateKudoRemovalXp(
+  kudo: Pick<Kudo, "fromUserId" | "toUserId">
+): Record<string, number> {
+  const deductions: Record<string, number> = {};
+  addDeduction(deductions, kudo.fromUserId, XP_REWARDS.giveKudo);
+  if (kudo.toUserId !== kudo.fromUserId) {
+    addDeduction(deductions, kudo.toUserId, XP_REWARDS.receiveKudo);
+  }
+  return deductions;
+}
+
+export function calculateMediaDeletionXp(
+  state: Pick<SongLabState, "media" | "audioMarkers" | "kudos">,
+  mediaId: string
+): Record<string, number> {
+  const deductions: Record<string, number> = {};
+  const asset = state.media.find((m) => m.id === mediaId);
+  if (!asset) return deductions;
+
+  addDeduction(deductions, asset.uploadedBy, XP_REWARDS.uploadMedia);
+
+  for (const marker of state.audioMarkers) {
+    if (marker.mediaId === mediaId) {
+      addDeduction(deductions, marker.authorId, XP_REWARDS.addAudioMarker);
+    }
+  }
+
+  for (const kudo of state.kudos) {
+    if (kudo.targetType === "media" && kudo.targetId === mediaId) {
+      const kudoDed = calculateKudoRemovalXp(kudo);
+      for (const [uid, amt] of Object.entries(kudoDed)) {
+        addDeduction(deductions, uid, amt);
+      }
+    }
+  }
+
+  return deductions;
+}
+
+export function calculateSectionDeletionXp(
+  state: Pick<SongLabState, "sections" | "versions" | "comments" | "kudos">,
+  sectionId: string
+): Record<string, number> {
+  const deductions: Record<string, number> = {};
+  const section = state.sections.find((s) => s.id === sectionId);
+  if (!section) return deductions;
+
+  const secVersions = state.versions.filter((v) => v.sectionId === sectionId);
+  const hasV1 = secVersions.some((v) => v.versionNumber === 1);
+  if (!hasV1) {
+    addDeduction(deductions, section.updatedBy, XP_REWARDS.addSection);
+  }
+  for (const ver of secVersions) {
+    addDeduction(
+      deductions,
+      ver.createdBy,
+      ver.versionNumber === 1 ? XP_REWARDS.addSection : XP_REWARDS.editSection
+    );
+  }
+
+  for (const comment of state.comments) {
+    if (comment.sectionId === sectionId) {
+      addDeduction(
+        deductions,
+        comment.authorId,
+        XP_REWARDS.addCommentOrSuggestion
+      );
+    }
+  }
+
+  for (const kudo of state.kudos) {
+    if (kudo.targetType === "section" && kudo.targetId === sectionId) {
+      const kudoDed = calculateKudoRemovalXp(kudo);
+      for (const [uid, amt] of Object.entries(kudoDed)) {
+        addDeduction(deductions, uid, amt);
+      }
+    }
+  }
+
+  return deductions;
+}
+
+export function calculateSongDeletionXp(
+  state: Pick<
+    SongLabState,
+    | "songs"
+    | "sections"
+    | "versions"
+    | "comments"
+    | "media"
+    | "audioMarkers"
+    | "quests"
+    | "kudos"
+  >,
+  songId: string
+): Record<string, number> {
+  const deductions: Record<string, number> = {};
+  const song = state.songs.find((s) => s.id === songId);
+  if (!song) return deductions;
+
+  addDeduction(deductions, song.createdBy, XP_REWARDS.createSong);
+
+  const songSections = state.sections.filter((s) => s.songId === songId);
+  for (const sec of songSections) {
+    const secVersions = state.versions.filter((v) => v.sectionId === sec.id);
+    const hasV1 = secVersions.some((v) => v.versionNumber === 1);
+    if (!hasV1) {
+      addDeduction(deductions, sec.updatedBy, XP_REWARDS.addSection);
+    }
+    for (const ver of secVersions) {
+      addDeduction(
+        deductions,
+        ver.createdBy,
+        ver.versionNumber === 1 ? XP_REWARDS.addSection : XP_REWARDS.editSection
+      );
+    }
+  }
+
+  for (const comment of state.comments) {
+    if (comment.songId === songId) {
+      addDeduction(
+        deductions,
+        comment.authorId,
+        XP_REWARDS.addCommentOrSuggestion
+      );
+    }
+  }
+
+  for (const asset of state.media) {
+    if (asset.songId === songId) {
+      addDeduction(deductions, asset.uploadedBy, XP_REWARDS.uploadMedia);
+    }
+  }
+
+  for (const marker of state.audioMarkers) {
+    if (marker.songId === songId) {
+      addDeduction(deductions, marker.authorId, XP_REWARDS.addAudioMarker);
+    }
+  }
+
+  for (const quest of state.quests) {
+    if (
+      quest.songId === songId &&
+      quest.status === "completed" &&
+      quest.completedBy
+    ) {
+      addDeduction(deductions, quest.completedBy, quest.xpReward);
+    }
+  }
+
+  for (const kudo of state.kudos) {
+    if (kudo.songId === songId) {
+      const kudoDed = calculateKudoRemovalXp(kudo);
+      for (const [uid, amt] of Object.entries(kudoDed)) {
+        addDeduction(deductions, uid, amt);
+      }
+    }
+  }
+
+  return deductions;
+}

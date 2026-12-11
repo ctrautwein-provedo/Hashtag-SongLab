@@ -9,7 +9,16 @@ import React, {
   useState,
 } from "react";
 import { createInitialDemoState } from "@/lib/demo-data";
-import { BADGES, XP_REWARDS } from "@/lib/gamification";
+import {
+  applyXpDeductions,
+  BADGES,
+  calculateKudoRemovalXp,
+  calculateMediaDeletionXp,
+  calculateSectionDeletionXp,
+  calculateSongDeletionXp,
+  sumXpDeductions,
+  XP_REWARDS,
+} from "@/lib/gamification";
 import { getNewlyUnlockedBandAnimals, normalizeFarmState } from "@/lib/farm";
 import {
   createInitialOnboardingState,
@@ -510,7 +519,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             unlocked.push(b);
           }
         }
-        updatedXp = p.xp + xpDelta;
+        updatedXp = Math.max(0, p.xp + xpDelta);
         updatedBadges = newBadges;
         return {
           ...p,
@@ -581,7 +590,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         );
         await supabase
           .from("profiles")
-          .update({ xp: profile.xp + xpDelta, badges: nextBadges })
+          .update({ xp: Math.max(0, profile.xp + xpDelta), badges: nextBadges })
           .eq("id", actorId);
       }
       if (activity) {
@@ -596,6 +605,25 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [isDemoMode, state.profiles]
+  );
+
+  const persistXpDeductions = useCallback(
+    async (
+      profilesSnapshot: BandProfile[],
+      deductions: Record<string, number>
+    ) => {
+      if (isDemoMode) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      for (const [userId, delta] of Object.entries(deductions)) {
+        if (delta <= 0) continue;
+        const profile = profilesSnapshot.find((p) => p.id === userId);
+        if (!profile) continue;
+        const nextXp = Math.max(0, profile.xp - delta);
+        await supabase.from("profiles").update({ xp: nextXp }).eq("id", userId);
+      }
+    },
+    [isDemoMode]
   );
 
   const loginDemoUser = useCallback((userId: string) => {
@@ -1022,8 +1050,16 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
 
   const deleteSong = useCallback(
     async (songId: string) => {
+      const deductions = calculateSongDeletionXp(state, songId);
+      const totalDeducted = sumXpDeductions(deductions);
+      const profilesSnapshot = state.profiles;
+
       setState((prev) => ({
         ...prev,
+        profiles: applyXpDeductions(
+          prev.profiles,
+          calculateSongDeletionXp(prev, songId)
+        ),
         songs: prev.songs.filter((s) => s.id !== songId),
         sections: prev.sections.filter((s) => s.songId !== songId),
         versions: prev.versions.filter((v) => v.songId !== songId),
@@ -1032,14 +1068,19 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         audioMarkers: prev.audioMarkers.filter((a) => a.songId !== songId),
         quests: prev.quests.filter((q) => q.songId !== songId),
         kudos: prev.kudos.filter((k) => k.songId !== songId),
+        activities: prev.activities.filter((a) => a.songId !== songId),
       }));
       if (!isDemoMode) {
         const supabase = getSupabaseBrowserClient();
         await supabase?.from("songs").delete().eq("id", songId);
+        await persistXpDeductions(profilesSnapshot, deductions);
       }
-      pushToast("Song gelöscht");
+      pushToast(
+        "Song gelöscht",
+        totalDeducted > 0 ? `-${totalDeducted} XP wieder abgezogen` : undefined
+      );
     },
-    [isDemoMode, pushToast]
+    [state, isDemoMode, persistXpDeductions, pushToast]
   );
 
   const addSection = useCallback(
@@ -1260,19 +1301,39 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
 
   const deleteSection = useCallback(
     async (sectionId: string) => {
+      const deductions = calculateSectionDeletionXp(state, sectionId);
+      const totalDeducted = sumXpDeductions(deductions);
+      const profilesSnapshot = state.profiles;
+
       setState((prev) => ({
         ...prev,
+        profiles: applyXpDeductions(
+          prev.profiles,
+          calculateSectionDeletionXp(prev, sectionId)
+        ),
         sections: prev.sections.filter((s) => s.id !== sectionId),
         versions: prev.versions.filter((v) => v.sectionId !== sectionId),
         comments: prev.comments.filter((c) => c.sectionId !== sectionId),
+        kudos: prev.kudos.filter(
+          (k) => !(k.targetType === "section" && k.targetId === sectionId)
+        ),
       }));
       if (!isDemoMode) {
         const supabase = getSupabaseBrowserClient();
         await supabase?.from("song_sections").delete().eq("id", sectionId);
+        await supabase
+          ?.from("kudos")
+          .delete()
+          .eq("target_type", "section")
+          .eq("target_id", sectionId);
+        await persistXpDeductions(profilesSnapshot, deductions);
       }
-      pushToast("Baustein entfernt");
+      pushToast(
+        "Baustein entfernt",
+        totalDeducted > 0 ? `-${totalDeducted} XP wieder abgezogen` : undefined
+      );
     },
-    [isDemoMode, pushToast]
+    [state, isDemoMode, persistXpDeductions, pushToast]
   );
 
   const restoreSectionVersion = useCallback(
@@ -1514,18 +1575,38 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
 
   const deleteMediaAsset = useCallback(
     async (mediaId: string) => {
+      const deductions = calculateMediaDeletionXp(state, mediaId);
+      const totalDeducted = sumXpDeductions(deductions);
+      const profilesSnapshot = state.profiles;
+
       setState((prev) => ({
         ...prev,
+        profiles: applyXpDeductions(
+          prev.profiles,
+          calculateMediaDeletionXp(prev, mediaId)
+        ),
         media: prev.media.filter((m) => m.id !== mediaId),
         audioMarkers: prev.audioMarkers.filter((a) => a.mediaId !== mediaId),
+        kudos: prev.kudos.filter(
+          (k) => !(k.targetType === "media" && k.targetId === mediaId)
+        ),
       }));
       if (!isDemoMode) {
         const supabase = getSupabaseBrowserClient();
         await supabase?.from("media_assets").delete().eq("id", mediaId);
+        await supabase
+          ?.from("kudos")
+          .delete()
+          .eq("target_type", "media")
+          .eq("target_id", mediaId);
+        await persistXpDeductions(profilesSnapshot, deductions);
       }
-      pushToast("Datei entfernt");
+      pushToast(
+        "Datei entfernt",
+        totalDeducted > 0 ? `-${totalDeducted} XP wieder abgezogen` : undefined
+      );
     },
-    [isDemoMode, pushToast]
+    [state, isDemoMode, persistXpDeductions, pushToast]
   );
 
   const addAudioMarker = useCallback(
@@ -1696,13 +1777,17 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       );
 
       if (existing) {
+        const deductions = calculateKudoRemovalXp(existing);
+        const profilesSnapshot = state.profiles;
         setState((prev) => ({
           ...prev,
+          profiles: applyXpDeductions(prev.profiles, deductions),
           kudos: prev.kudos.filter((k) => k.id !== existing.id),
         }));
         if (!isDemoMode) {
           const supabase = getSupabaseBrowserClient();
           await supabase?.from("kudos").delete().eq("id", existing.id);
+          await persistXpDeductions(profilesSnapshot, deductions);
         }
         return;
       }
@@ -1755,7 +1840,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [currentUser, state.kudos, isDemoMode, rewardUser]
+    [currentUser, state.kudos, state.profiles, isDemoMode, persistXpDeductions, pushToast, rewardUser]
   );
 
   const resetDemoData = useCallback(() => {
