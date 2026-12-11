@@ -31,8 +31,8 @@ Danach im Browser `http://localhost:3000` öffnen.
 
 ### Schritt A: Supabase einrichten
 1. Auf [supabase.com](https://supabase.com) ein neues Projekt erstellen (Region **EU Central / Frankfurt** empfohlen).
-2. Im Supabase Dashboard unter **SQL Editor** den kompletten Inhalt von `supabase/migrations/001_initial_schema.sql` einfügen und ausführen.
-   - Das legt alle Tabellen, Row-Level-Security-Regeln, die Einladungscode-Prüfung und den Storage-Bucket `song-media` an.
+2. Im Supabase Dashboard unter **SQL Editor** nacheinander `supabase/migrations/001_initial_schema.sql` und `supabase/migrations/002_backups.sql` ausführen.
+   - Das legt alle Tabellen, Row-Level-Security-Regeln, die Einladungscode-Prüfung, den Storage-Bucket `song-media` sowie die Admin-Backup-Tabelle und den privaten Bucket `song-backups` an.
 3. Unter **Project Settings → API** die `Project URL` und den `anon public` Key kopieren.
 4. Optional: Erste Admin-Accounts nach der Registrierung in der Tabelle `profiles` auf `role = 'admin'` setzen (danach können Admins weitere Rollen & den Einladungscode direkt in der App unter **Profil & Band** verwalten).
 

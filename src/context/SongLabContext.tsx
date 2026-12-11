@@ -11,6 +11,9 @@ import React, {
 import { createInitialDemoState } from "@/lib/demo-data";
 import { BADGES, XP_REWARDS } from "@/lib/gamification";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
+import { createBackupZip } from "@/lib/backup/archive";
+import { saveBackupWithRotation } from "@/lib/backup/storage";
+import type { RestorePreview } from "@/lib/backup/types";
 import type {
   ActivityItem,
   AudioMarker,
@@ -147,6 +150,10 @@ interface SongLabContextValue {
   // Helpers
   getProfileById: (id: string) => BandProfile | undefined;
   resetDemoData: () => void;
+  restoreFromBackup: (
+    preview: RestorePreview,
+    createPreRestoreBackup?: boolean
+  ) => Promise<void>;
 }
 
 const SongLabContext = createContext<SongLabContextValue | null>(null);
@@ -1506,6 +1513,312 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
     pushToast("Demo-Daten zurückgesetzt");
   }, [pushToast]);
 
+  const restoreFromBackup = useCallback(
+    async (preview: RestorePreview, createPreRestoreBackup = true) => {
+      if (!currentUser || currentUser.role !== "admin") {
+        throw new Error("Nur Admins dürfen Backups wiederherstellen.");
+      }
+
+      // 1. Optionales automatisches Sicherheits-Backup vor dem Überschreiben
+      if (createPreRestoreBackup) {
+        const { blob, filename, manifest } = await createBackupZip(
+          state,
+          currentUser,
+          isDemoMode ? "demo" : "supabase",
+          "Auto-Backup vor Restore"
+        );
+        await saveBackupWithRotation(blob, filename, manifest, currentUser.id);
+      }
+
+      const restored: SongLabState = {
+        ...preview.migratedState,
+        media: [...preview.migratedState.media],
+        profiles: [...preview.migratedState.profiles],
+      };
+
+      // 2. Demo-Modus: Dateien als Data-URLs einbinden & State ersetzen
+      if (isDemoMode) {
+        for (let i = 0; i < restored.media.length; i++) {
+          const item = restored.media[i];
+          const bin = preview.resolvedFiles[item.id];
+          if (bin && (item.fileType === "audio" || item.fileType === "pdf")) {
+            restored.media[i] = {
+              ...item,
+              url: await blobToDataUrl(bin.blob),
+            };
+          }
+        }
+
+        // Sicherstellen, dass der aktive Admin erhalten bleibt
+        if (!restored.profiles.some((p) => p.id === currentUser.id)) {
+          restored.profiles.unshift(currentUser);
+        }
+
+        setState(restored);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+        pushToast(
+          "Backup erfolgreich wiederhergestellt! ✅",
+          `${restored.songs.length} Songs und ${restored.media.length} Musik-Ideen geladen.`
+        );
+        return;
+      }
+
+      // 3. Supabase-Modus: Full Replace inkl. Admin-Fallback-Mapping & Storage-Reupload
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) throw new Error("Supabase ist nicht konfiguriert.");
+
+      const { data: liveProfiles } = await supabase.from("profiles").select("id");
+      const existingUserIds = new Set(
+        (liveProfiles ?? []).map((p: { id: string }) => p.id)
+      );
+      const mapUser = (id: string | undefined): string =>
+        id && existingUserIds.has(id) ? id : currentUser.id;
+
+      // Dateien frisch in das aktuelle Storage-Pfadschema hochladen
+      const uploadedMediaRows: {
+        id: string;
+        song_id: string;
+        section_id: string | null;
+        title: string;
+        file_type: string;
+        mime_type: string;
+        storage_path: string;
+        public_url: string;
+        text_content: string | null;
+        instruments: string[];
+        uploaded_by: string;
+        created_at: string;
+      }[] = [];
+
+      for (let i = 0; i < restored.media.length; i++) {
+        const m = restored.media[i];
+        const bin = preview.resolvedFiles[m.id];
+        let storagePath = m.url || "";
+        let publicUrl = m.url || "";
+
+        if (bin) {
+          const ext = bin.filename.split(".").pop() || "bin";
+          const nextPath = `${m.songId}/restored-${m.id}.${ext}`;
+          const { error: upErr } = await supabase.storage
+            .from("song-media")
+            .upload(nextPath, bin.blob, {
+              contentType: bin.mimeType,
+              upsert: true,
+            });
+          if (!upErr) {
+            storagePath = nextPath;
+            const { data: pub } = supabase.storage
+              .from("song-media")
+              .getPublicUrl(nextPath);
+            publicUrl = pub.publicUrl;
+          }
+        }
+
+        restored.media[i] = {
+          ...m,
+          url: publicUrl,
+          uploadedBy: mapUser(m.uploadedBy),
+        };
+
+        uploadedMediaRows.push({
+          id: m.id,
+          song_id: m.songId,
+          section_id: m.sectionId,
+          title: m.title,
+          file_type: m.fileType,
+          mime_type: m.mimeType,
+          storage_path: storagePath,
+          public_url: publicUrl,
+          text_content: m.textContent ?? null,
+          instruments: m.instruments,
+          uploaded_by: mapUser(m.uploadedBy),
+          created_at: m.createdAt,
+        });
+      }
+
+      // Bestehende Datensätze in sicherer FK-Reihenfolge leeren
+      const deleteAllFrom = async (table: string) => {
+        await supabase
+          .from(table)
+          .delete()
+          .neq("id", "00000000-0000-0000-0000-000000000000");
+      };
+
+      await deleteAllFrom("audio_markers");
+      await deleteAllFrom("kudos");
+      await deleteAllFrom("song_quests");
+      await deleteAllFrom("section_comments");
+      await deleteAllFrom("section_versions");
+      await deleteAllFrom("media_assets");
+      await deleteAllFrom("song_sections");
+      await deleteAllFrom("activities");
+      await deleteAllFrom("songs");
+
+      // Band-Einstellungen & bestehende Profile aktualisieren
+      await supabase
+        .from("band_settings")
+        .update({
+          band_name: restored.settings.bandName,
+          invite_code: restored.settings.inviteCode,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", 1);
+
+      for (const p of restored.profiles) {
+        if (existingUserIds.has(p.id)) {
+          await supabase
+            .from("profiles")
+            .update({
+              display_name: p.displayName,
+              instruments: p.instruments,
+              xp: p.xp,
+              badges: p.badges,
+              email_notifications: p.emailNotifications,
+            })
+            .eq("id", p.id);
+        }
+      }
+
+      // Wiederhergestellte Daten in FK-Reihenfolge einfügen
+      if (restored.songs.length > 0) {
+        await supabase.from("songs").insert(
+          restored.songs.map((s) => ({
+            id: s.id,
+            title: s.title,
+            idea: s.idea,
+            status: s.status,
+            genres: s.genres,
+            vibes: s.vibes,
+            musical_key: s.musicalKey,
+            bpm: s.bpm,
+            notes: s.notes,
+            created_by: mapUser(s.createdBy),
+            created_at: s.createdAt,
+            updated_at: s.updatedAt,
+          }))
+        );
+      }
+
+      if (restored.sections.length > 0) {
+        await supabase.from("song_sections").insert(
+          restored.sections.map((s) => ({
+            id: s.id,
+            song_id: s.songId,
+            section_type: s.sectionType,
+            label: s.label,
+            content: s.content,
+            position: s.position,
+            updated_by: mapUser(s.updatedBy),
+            updated_at: s.updatedAt,
+          }))
+        );
+      }
+
+      if (restored.versions.length > 0) {
+        await supabase.from("section_versions").insert(
+          restored.versions.map((v) => ({
+            id: v.id,
+            section_id: v.sectionId,
+            song_id: v.songId,
+            version_number: v.versionNumber,
+            content: v.content,
+            change_note: v.changeNote,
+            created_by: mapUser(v.createdBy),
+            created_at: v.createdAt,
+          }))
+        );
+      }
+
+      if (restored.comments.length > 0) {
+        await supabase.from("section_comments").insert(
+          restored.comments.map((c) => ({
+            id: c.id,
+            song_id: c.songId,
+            section_id: c.sectionId,
+            author_id: mapUser(c.authorId),
+            body: c.body,
+            is_suggestion: c.isSuggestion,
+            suggested_content: c.suggestedContent ?? null,
+            accepted: c.accepted,
+            created_at: c.createdAt,
+          }))
+        );
+      }
+
+      if (uploadedMediaRows.length > 0) {
+        await supabase.from("media_assets").insert(uploadedMediaRows);
+      }
+
+      if (restored.audioMarkers.length > 0) {
+        await supabase.from("audio_markers").insert(
+          restored.audioMarkers.map((a) => ({
+            id: a.id,
+            media_id: a.mediaId,
+            song_id: a.songId,
+            timestamp_seconds: a.timestampSeconds,
+            comment: a.comment,
+            author_id: mapUser(a.authorId),
+            created_at: a.createdAt,
+          }))
+        );
+      }
+
+      if (restored.quests.length > 0) {
+        await supabase.from("song_quests").insert(
+          restored.quests.map((q) => ({
+            id: q.id,
+            song_id: q.songId,
+            title: q.title,
+            description: q.description,
+            xp_reward: q.xpReward,
+            instrument_tag: q.instrumentTag ?? null,
+            status: q.status,
+            created_by: mapUser(q.createdBy),
+            completed_by: q.completedBy ? mapUser(q.completedBy) : null,
+            completed_at: q.completedAt ?? null,
+            created_at: q.createdAt,
+          }))
+        );
+      }
+
+      if (restored.kudos.length > 0) {
+        await supabase.from("kudos").insert(
+          restored.kudos.map((k) => ({
+            id: k.id,
+            song_id: k.songId,
+            target_type: k.targetType,
+            target_id: k.targetId,
+            kind: k.kind,
+            from_user_id: mapUser(k.fromUserId),
+            to_user_id: mapUser(k.toUserId),
+            created_at: k.createdAt,
+          }))
+        );
+      }
+
+      if (restored.activities.length > 0) {
+        await supabase.from("activities").insert(
+          restored.activities.map((a) => ({
+            id: a.id,
+            song_id: a.songId ?? null,
+            actor_id: mapUser(a.actorId),
+            action_type: a.actionType,
+            summary: a.summary,
+            xp_awarded: a.xpAwarded,
+            created_at: a.createdAt,
+          }))
+        );
+      }
+
+      setState(restored);
+      pushToast(
+        "Backup erfolgreich in Supabase wiederhergestellt! ✅",
+        `${restored.songs.length} Songs und ${restored.media.length} Dateien eingespielt.`
+      );
+    },
+    [currentUser, state, isDemoMode, pushToast]
+  );
+
   return (
     <SongLabContext.Provider
       value={{
@@ -1541,6 +1854,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         toggleKudo,
         getProfileById,
         resetDemoData,
+        restoreFromBackup,
       }}
     >
       {children}

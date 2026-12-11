@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import { BADGES, BAND_INSTRUMENTS, getBandLevel } from "@/lib/gamification";
+import { BackupManager } from "@/components/BackupManager";
 import type { BadgeId } from "@/types/songlab";
 
 export default function ProfilePage() {
@@ -309,6 +310,9 @@ export default function ProfilePage() {
           </div>
         )}
       </div>
+
+      {/* Admin: Backup & Restore */}
+      <BackupManager />
     </div>
   );
 }
