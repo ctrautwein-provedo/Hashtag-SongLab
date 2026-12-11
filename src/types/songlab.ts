@@ -1,0 +1,169 @@
+export type UserRole = "admin" | "member";
+
+export type SongStatus =
+  | "spark"
+  | "in_progress"
+  | "rehearsal_ready"
+  | "live_ready";
+
+export type SectionType =
+  | "intro"
+  | "verse"
+  | "pre_chorus"
+  | "chorus"
+  | "bridge"
+  | "outro"
+  | "instrumental";
+
+export type MediaFileType = "audio" | "pdf" | "text" | "musicxml";
+
+export type KudoKind = "fire_line" | "fat_groove" | "goosebumps";
+
+export type BadgeId =
+  | "spark_starter"
+  | "bridge_builder"
+  | "voice_memo_hero"
+  | "team_player"
+  | "wordsmith"
+  | "polish_pro"
+  | "sheet_wizard";
+
+export interface BandProfile {
+  id: string;
+  displayName: string;
+  email: string;
+  role: UserRole;
+  instruments: string[];
+  avatarColor: string;
+  xp: number;
+  badges: BadgeId[];
+  emailNotifications: boolean;
+  createdAt: string;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  idea: string;
+  status: SongStatus;
+  genres: string[];
+  vibes: string[];
+  musicalKey: string;
+  bpm: number | null;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SongSection {
+  id: string;
+  songId: string;
+  sectionType: SectionType;
+  label: string;
+  content: string;
+  position: number;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface SectionVersion {
+  id: string;
+  sectionId: string;
+  songId: string;
+  versionNumber: number;
+  content: string;
+  changeNote: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface SectionComment {
+  id: string;
+  songId: string;
+  sectionId: string | null;
+  authorId: string;
+  body: string;
+  isSuggestion: boolean;
+  suggestedContent?: string;
+  accepted: boolean;
+  createdAt: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  songId: string;
+  sectionId: string | null;
+  title: string;
+  fileType: MediaFileType;
+  mimeType: string;
+  url: string;
+  textContent?: string;
+  instruments: string[];
+  uploadedBy: string;
+  createdAt: string;
+}
+
+export interface AudioMarker {
+  id: string;
+  mediaId: string;
+  songId: string;
+  timestampSeconds: number;
+  comment: string;
+  authorId: string;
+  createdAt: string;
+}
+
+export interface SongQuest {
+  id: string;
+  songId: string;
+  title: string;
+  description: string;
+  xpReward: number;
+  instrumentTag?: string;
+  status: "open" | "completed";
+  createdBy: string;
+  completedBy?: string;
+  completedAt?: string;
+  createdAt: string;
+}
+
+export interface Kudo {
+  id: string;
+  songId: string;
+  targetType: "song" | "section" | "media" | "comment";
+  targetId: string;
+  kind: KudoKind;
+  fromUserId: string;
+  toUserId: string;
+  createdAt: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  songId?: string;
+  actorId: string;
+  actionType: string;
+  summary: string;
+  xpAwarded: number;
+  createdAt: string;
+}
+
+export interface BandSettings {
+  bandName: string;
+  inviteCode: string;
+}
+
+export interface SongLabState {
+  settings: BandSettings;
+  profiles: BandProfile[];
+  songs: Song[];
+  sections: SongSection[];
+  versions: SectionVersion[];
+  comments: SectionComment[];
+  media: MediaAsset[];
+  audioMarkers: AudioMarker[];
+  quests: SongQuest[];
+  kudos: Kudo[];
+  activities: ActivityItem[];
+}
