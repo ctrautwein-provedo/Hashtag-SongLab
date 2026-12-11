@@ -11,6 +11,12 @@ import React, {
 import { createInitialDemoState } from "@/lib/demo-data";
 import { BADGES, XP_REWARDS } from "@/lib/gamification";
 import { normalizeFarmState } from "@/lib/farm";
+import {
+  createInitialOnboardingState,
+  normalizeOnboardingState,
+  restartOnboarding,
+  shouldAutoStartOnboarding,
+} from "@/lib/onboarding";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
 import { createBackupZip } from "@/lib/backup/archive";
 import { saveBackupWithRotation } from "@/lib/backup/storage";
@@ -24,6 +30,7 @@ import type {
   KudoKind,
   MediaAsset,
   MediaFileType,
+  OnboardingState,
   SectionComment,
   SectionType,
   SectionVersion,
@@ -68,6 +75,10 @@ interface SongLabContextValue {
     patch: Partial<Pick<BandProfile, "displayName" | "instruments" | "emailNotifications" | "role">>
   ) => Promise<void>;
   updateFarmState: (nextFarm: FarmState) => Promise<void>;
+  updateOnboardingState: (next: OnboardingState) => Promise<void>;
+  helpWizardOpen: boolean;
+  openHelpWizard: (restart?: boolean) => Promise<void>;
+  closeHelpWizard: () => void;
   deleteMember: (userId: string) => Promise<void>;
   updateInviteCode: (newCode: string) => Promise<void>;
 
@@ -190,6 +201,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
   const [currentUserId, setCurrentUserId] = useState<string | null>("user-admin");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
+  const [helpWizardOpen, setHelpWizardOpen] = useState<boolean>(false);
 
   const pushToast = useCallback((title: string, description?: string) => {
     const id = makeId("toast");
@@ -315,6 +327,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             badges: p.badges ?? [],
             emailNotifications: p.email_notifications ?? true,
             farmState: normalizeFarmState(p.farm_state),
+            onboardingState: normalizeOnboardingState(p.onboarding_state),
             createdAt: p.created_at,
           })),
           songs: (songsRes.data ?? []).map((s) => ({
@@ -632,6 +645,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           xp: 20,
           badges: [],
           emailNotifications: true,
+          onboardingState: createInitialOnboardingState(),
           createdAt: new Date().toISOString(),
         };
         setState((prev) => ({
@@ -778,6 +792,55 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
     },
     [currentUser, isDemoMode]
   );
+
+  const updateOnboardingState = useCallback(
+    async (next: OnboardingState) => {
+      if (!currentUser) return;
+      setState((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) =>
+          p.id === currentUser.id ? { ...p, onboardingState: next } : p
+        ),
+      }));
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("profiles")
+          .update({ onboarding_state: next })
+          .eq("id", currentUser.id);
+      }
+    },
+    [currentUser, isDemoMode]
+  );
+
+  const openHelpWizard = useCallback(
+    async (restart = false) => {
+      if (restart) {
+        await updateOnboardingState(restartOnboarding());
+      } else if (
+        currentUser &&
+        normalizeOnboardingState(currentUser.onboardingState).status ===
+          "completed"
+      ) {
+        await updateOnboardingState(restartOnboarding());
+      }
+      setHelpWizardOpen(true);
+    },
+    [currentUser, updateOnboardingState]
+  );
+
+  const closeHelpWizard = useCallback(() => {
+    setHelpWizardOpen(false);
+  }, []);
+
+  // Auto-Start des Hilfe-Wizards für neue Benutzer (status === "not_started")
+  useEffect(() => {
+    if (isLoading || !currentUser) return;
+    const onboarding = normalizeOnboardingState(currentUser.onboardingState);
+    if (shouldAutoStartOnboarding(onboarding)) {
+      setHelpWizardOpen(true);
+    }
+  }, [isLoading, currentUser?.id]);
 
   const deleteMember = useCallback(
     async (userId: string) => {
@@ -2055,6 +2118,10 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         logout,
         updateProfile,
         updateFarmState,
+        updateOnboardingState,
+        helpWizardOpen,
+        openHelpWizard,
+        closeHelpWizard,
         deleteMember,
         updateInviteCode,
         createSong,

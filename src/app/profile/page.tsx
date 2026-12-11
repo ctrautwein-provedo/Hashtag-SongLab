@@ -6,7 +6,9 @@ import {
   ArrowLeft,
   Award,
   Bell,
+  HelpCircle,
   KeyRound,
+  Play,
   RotateCcw,
   Shield,
   Trash2,
@@ -14,6 +16,10 @@ import {
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import { BADGES, BAND_INSTRUMENTS, getBandLevel } from "@/lib/gamification";
+import {
+  normalizeOnboardingState,
+  TOTAL_WIZARD_STEPS,
+} from "@/lib/onboarding";
 import { BackupManager } from "@/components/BackupManager";
 import type { BadgeId } from "@/types/songlab";
 
@@ -26,6 +32,7 @@ export default function ProfilePage() {
     deleteMember,
     updateInviteCode,
     resetDemoData,
+    openHelpWizard,
   } = useSongLab();
 
   const [displayName, setDisplayName] = useState(currentUser?.displayName ?? "");
@@ -176,6 +183,52 @@ export default function ProfilePage() {
             Änderungen speichern
           </button>
         </form>
+      </div>
+
+      {/* Hilfe & Einführung */}
+      <div className="rounded-3xl border border-stone-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+            <HelpCircle className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold">Hilfe & App-Einführung</h2>
+            <p className="text-xs text-stone-500 dark:text-zinc-400 mt-0.5">
+              {(() => {
+                const ob = normalizeOnboardingState(currentUser.onboardingState);
+                if (ob.status === "paused") {
+                  return `Pausiert bei Schritt ${ob.currentStep + 1} von ${TOTAL_WIZARD_STEPS} – mach jederzeit weiter!`;
+                }
+                if (ob.status === "completed") {
+                  return "Du hast die Einführung abgeschlossen. Du kannst sie jederzeit noch einmal starten.";
+                }
+                return "Lerne alle Funktionen von #Hashtag SongLab in 6 kurzen Schritten kennen.";
+              })()}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 shrink-0">
+          {normalizeOnboardingState(currentUser.onboardingState).status ===
+            "paused" && (
+            <button
+              type="button"
+              onClick={() => void openHelpWizard(false)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              Tour fortsetzen
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void openHelpWizard(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-stone-200 dark:border-zinc-700 hover:border-amber-500 text-xs font-semibold transition cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Tour neu starten
+          </button>
+        </div>
       </div>
 
       {/* Gesammelte Badges */}

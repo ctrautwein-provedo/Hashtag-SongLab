@@ -59,6 +59,7 @@ export function createInitialDemoState(): SongLabState {
         xp: 185,
         badges: ["spark_starter", "team_player", "wordsmith"],
         emailNotifications: true,
+        onboardingState: { status: "completed", currentStep: 5 },
         farmState: {
           xpSpent: 55,
           barnLevel: 1,
@@ -80,6 +81,7 @@ export function createInitialDemoState(): SongLabState {
         xp: 210,
         badges: ["spark_starter", "bridge_builder", "wordsmith", "polish_pro"],
         emailNotifications: true,
+        onboardingState: { status: "completed", currentStep: 5 },
         farmState: {
           xpSpent: 150,
           barnLevel: 2,
@@ -101,6 +103,7 @@ export function createInitialDemoState(): SongLabState {
         xp: 120,
         badges: ["sheet_wizard", "team_player"],
         emailNotifications: true,
+        onboardingState: { status: "paused", currentStep: 2 },
         createdAt: hoursAgo(200),
       },
       {
@@ -113,6 +116,7 @@ export function createInitialDemoState(): SongLabState {
         xp: 95,
         badges: ["voice_memo_hero", "polish_pro"],
         emailNotifications: false,
+        onboardingState: { status: "completed", currentStep: 5 },
         createdAt: hoursAgo(190),
       },
       {
@@ -125,6 +129,7 @@ export function createInitialDemoState(): SongLabState {
         xp: 80,
         badges: ["team_player"],
         emailNotifications: true,
+        onboardingState: { status: "not_started", currentStep: 0 },
         createdAt: hoursAgo(180),
       },
     ],

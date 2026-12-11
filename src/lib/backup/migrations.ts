@@ -18,6 +18,7 @@ import type {
 } from "@/types/songlab";
 import { CURRENT_SCHEMA_VERSION } from "@/lib/backup/types";
 import { normalizeFarmState } from "@/lib/farm";
+import { normalizeOnboardingState } from "@/lib/onboarding";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -196,6 +197,9 @@ export function migrateAndNormalizeBackupData(
         true
       ),
       farmState: normalizeFarmState(pick(p, "farmState", "farm_state")),
+      onboardingState: normalizeOnboardingState(
+        pick(p, "onboardingState", "onboarding_state")
+      ),
       createdAt: asString(pick(p, "createdAt", "created_at"), nowIso),
     };
   });

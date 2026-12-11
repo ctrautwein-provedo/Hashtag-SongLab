@@ -13,10 +13,13 @@ import {
   X,
   LayoutGrid,
   Tractor,
+  HelpCircle,
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import { useTheme } from "@/context/ThemeContext";
 import { AuthGate } from "@/components/AuthGate";
+import { HelpWizardModal } from "@/components/HelpWizardModal";
+import { normalizeOnboardingState } from "@/lib/onboarding";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const {
@@ -28,6 +31,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     dismissToast,
     loginDemoUser,
     logout,
+    openHelpWizard,
   } = useSongLab();
   const { theme, toggleTheme } = useTheme();
   const pathname = usePathname();
@@ -143,6 +147,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
+              onClick={() => void openHelpWizard(false)}
+              title="Hilfe-Tour öffnen / fortsetzen"
+              aria-label="Hilfe-Tour öffnen"
+              className="relative p-2 rounded-xl border border-stone-200 dark:border-zinc-800 text-stone-600 dark:text-zinc-300 hover:border-amber-500/60 hover:bg-stone-100 dark:hover:bg-zinc-900 transition cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+              {normalizeOnboardingState(currentUser.onboardingState).status ===
+                "paused" && (
+                <span
+                  title="Hilfe-Tour pausiert – klicke zum Fortsetzen"
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-zinc-950"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={toggleTheme}
               aria-label="Farbschema umschalten"
               className="p-2 rounded-xl border border-stone-200 dark:border-zinc-800 text-stone-600 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-900 transition cursor-pointer"
@@ -187,6 +208,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
         {children}
       </main>
+
+      <HelpWizardModal />
 
       {/* Toast-Benachrichtigungen (XP, Badges, Aktionen) */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">

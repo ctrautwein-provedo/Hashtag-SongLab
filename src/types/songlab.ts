@@ -52,6 +52,13 @@ export interface FarmState {
   tiles: Record<string, FarmTileItem>; // Schlüssel: "row-col", z. B. "2-3"
 }
 
+export type OnboardingStatus = "not_started" | "paused" | "completed";
+
+export interface OnboardingState {
+  status: OnboardingStatus;
+  currentStep: number; // 0-basierter Index (0..5)
+}
+
 export interface BandProfile {
   id: string;
   displayName: string;
@@ -63,6 +70,7 @@ export interface BandProfile {
   badges: BadgeId[];
   emailNotifications: boolean;
   farmState?: FarmState;
+  onboardingState?: OnboardingState;
   createdAt: string;
 }
 
