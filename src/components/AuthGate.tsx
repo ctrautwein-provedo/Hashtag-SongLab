@@ -15,6 +15,7 @@ export function AuthGate() {
   const [inviteCode, setInviteCode] = useState("");
   const [instruments, setInstruments] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const toggleInstrument = (inst: string) => {
@@ -26,6 +27,7 @@ export function AuthGate() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfo(null);
     setSubmitting(true);
     try {
       if (mode === "login") {
@@ -43,7 +45,12 @@ export function AuthGate() {
           inviteCode,
           instruments,
         });
-        if (res.error) setError(res.error);
+        if (res.error) {
+          setError(res.error);
+        } else if (res.info) {
+          setInfo(res.info);
+          setMode("login");
+        }
       }
     } finally {
       setSubmitting(false);
@@ -223,6 +230,12 @@ export function AuthGate() {
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {info && (
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs p-3">
+              {info}
             </div>
           )}
 

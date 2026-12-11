@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#ea580c" />
+    </linearGradient>
+  </defs>
+  <!-- Abgerundeter Studio-Badge Hintergrund -->
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2" />
+
+  <!-- Dezentes Hashtag-Gitter links oben -->
+  <path
+    d="M15 22H31M13 30H29M20 15L17 36M27 15L24 36"
+    stroke="#ffffff"
+    stroke-opacity="0.35"
+    stroke-width="3.2"
+    stroke-linecap="round"
+  />
+
+  <!-- Klare Achtelnote im Vordergrund -->
+  <path
+    d="M36 42V19.5L51 15.5V37.5"
+    stroke="#ffffff"
+    stroke-width="4.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M36 25.5L51 21.5"
+    stroke="#ffffff"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+  <circle cx="31.5" cy="43.5" r="5.5" fill="#ffffff" />
+  <circle cx="46.5" cy="39" r="5.5" fill="#ffffff" />
+</svg>

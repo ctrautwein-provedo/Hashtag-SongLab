@@ -59,7 +59,7 @@ interface SongLabContextValue {
     password: string;
     inviteCode: string;
     instruments: string[];
-  }) => Promise<{ error?: string }>;
+  }) => Promise<{ error?: string; info?: string }>;
   logout: () => Promise<void>;
   updateProfile: (
     userId: string,
@@ -158,12 +158,19 @@ interface SongLabContextValue {
 
 const SongLabContext = createContext<SongLabContextValue | null>(null);
 
-function makeId(prefix: string): string {
+function makeId(_prefix?: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `${prefix}-${crypto.randomUUID()}`;
+    return crypto.randomUUID();
   }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -230,6 +237,35 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         if (!authUser) {
           setIsLoading(false);
           return;
+        }
+
+        // Fallback: Falls ein bereits eingeloggter User noch keinen Eintrag in profiles hat
+        // (z. B. nach E-Mail-Bestätigung ohne Trigger), jetzt automatisch anlegen
+        const { data: ownProfile } = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("id", authUser.id)
+          .maybeSingle();
+
+        if (!ownProfile) {
+          const meta = (authUser.user_metadata ?? {}) as {
+            display_name?: string;
+            instruments?: string[];
+          };
+          const fallbackName =
+            meta.display_name?.trim() ||
+            (authUser.email ? authUser.email.split("@")[0] : "Bandmitglied");
+          await supabase.from("profiles").upsert(
+            {
+              id: authUser.id,
+              display_name: fallbackName,
+              email: authUser.email ?? "",
+              role: "member",
+              instruments: Array.isArray(meta.instruments) ? meta.instruments : [],
+              xp: 20,
+            },
+            { onConflict: "id" }
+          );
         }
 
         const [
@@ -444,6 +480,9 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       activity?: Omit<ActivityItem, "id" | "createdAt">
     ): SongLabState => {
       const unlocked: BadgeId[] = [];
+      let updatedXp: number | null = null;
+      let updatedBadges: BadgeId[] | null = null;
+
       const nextProfiles = prev.profiles.map((p) => {
         if (p.id !== actorId) return p;
         const newBadges = [...p.badges];
@@ -453,9 +492,11 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             unlocked.push(b);
           }
         }
+        updatedXp = p.xp + xpDelta;
+        updatedBadges = newBadges;
         return {
           ...p,
-          xp: p.xp + xpDelta,
+          xp: updatedXp,
           badges: newBadges,
         };
       });
@@ -470,15 +511,16 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const nextActivities = activity
-        ? [
-            {
-              ...activity,
-              id: makeId("act"),
-              createdAt: new Date().toISOString(),
-            },
-            ...prev.activities,
-          ].slice(0, 60)
+      const newActivity: ActivityItem | null = activity
+        ? {
+            ...activity,
+            id: makeId("act"),
+            createdAt: new Date().toISOString(),
+          }
+        : null;
+
+      const nextActivities = newActivity
+        ? [newActivity, ...prev.activities].slice(0, 60)
         : prev.activities;
 
       return {
@@ -488,6 +530,40 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       };
     },
     [currentUserId, pushToast]
+  );
+
+  const syncProfileRewards = useCallback(
+    async (
+      actorId: string,
+      xpDelta: number,
+      badgeCandidates: BadgeId[],
+      activity?: Omit<ActivityItem, "id" | "createdAt">
+    ) => {
+      if (isDemoMode) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const profile = state.profiles.find((p) => p.id === actorId);
+      if (profile) {
+        const nextBadges = Array.from(
+          new Set([...profile.badges, ...badgeCandidates])
+        );
+        await supabase
+          .from("profiles")
+          .update({ xp: profile.xp + xpDelta, badges: nextBadges })
+          .eq("id", actorId);
+      }
+      if (activity) {
+        await supabase.from("activities").insert({
+          id: makeId(),
+          song_id: activity.songId ?? null,
+          actor_id: activity.actorId,
+          action_type: activity.actionType,
+          summary: activity.summary,
+          xp_awarded: activity.xpAwarded,
+        });
+      }
+    },
+    [isDemoMode, state.profiles]
   );
 
   const loginDemoUser = useCallback((userId: string) => {
@@ -531,7 +607,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       password: string;
       inviteCode: string;
       instruments: string[];
-    }): Promise<{ error?: string }> => {
+    }): Promise<{ error?: string; info?: string }> => {
       if (isDemoMode) {
         if (
           input.inviteCode.trim().toUpperCase() !==
@@ -576,33 +652,63 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
 
       const supabase = getSupabaseBrowserClient();
       if (!supabase) return { error: "Supabase nicht konfiguriert." };
-      const { data: codeValid } = await supabase.rpc("verify_invite_code", {
-        code_input: input.inviteCode,
-      });
+      const { data: codeValid, error: rpcError } = await supabase.rpc(
+        "verify_invite_code",
+        {
+          code_input: input.inviteCode,
+        }
+      );
+      if (rpcError) {
+        return {
+          error: `Einladungscode konnte nicht geprüft werden: ${rpcError.message}`,
+        };
+      }
       if (!codeValid) {
         return { error: "Der Band-Einladungscode stimmt nicht." };
       }
 
       const { data, error } = await supabase.auth.signUp({
-        email: input.email,
+        email: input.email.trim(),
         password: input.password,
+        options: {
+          data: {
+            display_name: input.displayName.trim(),
+            instruments: input.instruments,
+          },
+        },
       });
       if (error || !data.user) {
         return { error: error?.message ?? "Registrierung fehlgeschlagen." };
       }
 
-      await supabase.from("profiles").insert({
-        id: data.user.id,
-        display_name: input.displayName.trim(),
-        email: input.email.trim(),
-        role: "member",
-        instruments: input.instruments,
-        xp: 20,
-      });
+      // Falls eine aktive Session vorliegt (E-Mail-Bestätigung in Supabase deaktiviert),
+      // Profil direkt per upsert absichern; sonst übernimmt der DB-Trigger (003_profile_signup_trigger.sql)
+      if (data.session) {
+        const { error: profileError } = await supabase.from("profiles").upsert(
+          {
+            id: data.user.id,
+            display_name: input.displayName.trim(),
+            email: input.email.trim(),
+            role: "member",
+            instruments: input.instruments,
+            xp: 20,
+          },
+          { onConflict: "id" }
+        );
+        if (profileError) {
+          return {
+            error: `Benutzer erstellt, aber Profil konnte nicht gespeichert werden: ${profileError.message}`,
+          };
+        }
 
-      setCurrentUserId(data.user.id);
-      window.location.reload();
-      return {};
+        setCurrentUserId(data.user.id);
+        window.location.reload();
+        return {};
+      }
+
+      return {
+        info: "Registrierung erfolgreich! Bitte bestätige zuerst deine E-Mail-Adresse über den Link in deinem Postfach und melde dich danach an.",
+      };
     },
     [isDemoMode, state.settings.inviteCode, state.profiles.length, loginDemoUser, pushToast]
   );
@@ -754,6 +860,13 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           notes: newSong.notes,
           created_by: actorId,
         });
+        await syncProfileRewards(actorId, XP_REWARDS.createSong, ["spark_starter"], {
+          songId: newSong.id,
+          actorId,
+          actionType: "song_created",
+          summary: `hat eine neue Song-Idee gestartet: „${newSong.title}“`,
+          xpAwarded: XP_REWARDS.createSong,
+        });
       }
 
       pushToast("Neuer Song-Funke gezündet! 💡", `+${XP_REWARDS.createSong} XP`);
@@ -900,6 +1013,13 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           content,
           change_note: initialVersion.changeNote,
           created_by: actorId,
+        });
+        await syncProfileRewards(actorId, XP_REWARDS.addSection, badges, {
+          songId,
+          actorId,
+          actionType: "section_added",
+          summary: `hat Baustein „${newSection.label}“ zu „${song?.title ?? "Song"}“ hinzugefügt`,
+          xpAwarded: XP_REWARDS.addSection,
         });
       }
       pushToast(`Baustein „${newSection.label}“ angelegt`, `+${XP_REWARDS.addSection} XP`);
@@ -1265,6 +1385,13 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           instruments: asset.instruments,
           uploaded_by: actorId,
         });
+        await syncProfileRewards(actorId, XP_REWARDS.uploadMedia, badges, {
+          songId: input.songId,
+          actorId,
+          actionType: "media",
+          summary: `hat „${asset.title}“ (${asset.fileType.toUpperCase()}) zu „${song?.title ?? "Song"}“ hochgeladen`,
+          xpAwarded: XP_REWARDS.uploadMedia,
+        });
       }
 
       pushToast(`Musik-Idee „${asset.title}“ geteilt 🎵`, `+${XP_REWARDS.uploadMedia} XP`);
@@ -1573,6 +1700,64 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       );
       const mapUser = (id: string | undefined): string =>
         id && existingUserIds.has(id) ? id : currentUser.id;
+
+      // Sicherstellen, dass alle IDs gültige UUIDs sind (z. B. bei Restore eines Demo-Backups)
+      const uuidMap = new Map<string, string>();
+      const ensureUuid = (id: string): string => {
+        if (UUID_REGEX.test(id)) return id;
+        const existing = uuidMap.get(id);
+        if (existing) return existing;
+        const fresh = makeId();
+        uuidMap.set(id, fresh);
+        return fresh;
+      };
+
+      restored.songs = restored.songs.map((s) => ({ ...s, id: ensureUuid(s.id) }));
+      restored.sections = restored.sections.map((s) => ({
+        ...s,
+        id: ensureUuid(s.id),
+        songId: ensureUuid(s.songId),
+      }));
+      restored.versions = restored.versions.map((v) => ({
+        ...v,
+        id: ensureUuid(v.id),
+        sectionId: ensureUuid(v.sectionId),
+        songId: ensureUuid(v.songId),
+      }));
+      restored.comments = restored.comments.map((c) => ({
+        ...c,
+        id: ensureUuid(c.id),
+        songId: ensureUuid(c.songId),
+        sectionId: c.sectionId ? ensureUuid(c.sectionId) : null,
+      }));
+      restored.media = restored.media.map((m) => ({
+        ...m,
+        id: ensureUuid(m.id),
+        songId: ensureUuid(m.songId),
+        sectionId: m.sectionId ? ensureUuid(m.sectionId) : null,
+      }));
+      restored.audioMarkers = restored.audioMarkers.map((a) => ({
+        ...a,
+        id: ensureUuid(a.id),
+        mediaId: ensureUuid(a.mediaId),
+        songId: ensureUuid(a.songId),
+      }));
+      restored.quests = restored.quests.map((q) => ({
+        ...q,
+        id: ensureUuid(q.id),
+        songId: ensureUuid(q.songId),
+      }));
+      restored.kudos = restored.kudos.map((k) => ({
+        ...k,
+        id: ensureUuid(k.id),
+        songId: ensureUuid(k.songId),
+        targetId: ensureUuid(k.targetId),
+      }));
+      restored.activities = restored.activities.map((a) => ({
+        ...a,
+        id: ensureUuid(a.id),
+        songId: a.songId ? ensureUuid(a.songId) : undefined,
+      }));
 
       // Dateien frisch in das aktuelle Storage-Pfadschema hochladen
       const uploadedMediaRows: {
