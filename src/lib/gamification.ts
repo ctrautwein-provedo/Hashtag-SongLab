@@ -171,10 +171,19 @@ export const SECTION_TYPE_META: Record<
   },
 };
 
+export const BASE_KUDO_KINDS: KudoKind[] = [
+  "fire_line",
+  "fat_groove",
+  "goosebumps",
+];
+
 export const KUDO_META: Record<KudoKind, { emoji: string; label: string }> = {
   fire_line: { emoji: "🔥", label: "Starke Zeile" },
   fat_groove: { emoji: "🎸", label: "Fetter Groove" },
   goosebumps: { emoji: "🎻", label: "Gänsehaut" },
+  danceable: { emoji: "🪩", label: "Tanzbar!" },
+  earworm: { emoji: "⚡", label: "Ohrwurm-Alarm" },
+  brass_power: { emoji: "🎷", label: "Bläser-Power" },
 };
 
 export const BAND_INSTRUMENTS = [

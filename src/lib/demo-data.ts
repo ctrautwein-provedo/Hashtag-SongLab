@@ -1,4 +1,5 @@
 import type { SongLabState } from "@/types/songlab";
+import { DEFAULT_BAND_REWARDS } from "@/lib/rewards";
 
 // Kleines, gültiges MusicXML-Beispiel (Klarinetten-/Viola-Melodie in G-Dur) für den direkten Browser-Notenviewer
 export const SAMPLE_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -47,6 +48,8 @@ export function createInitialDemoState(): SongLabState {
       bandName: "#Hashtag",
       inviteCode:
         process.env.NEXT_PUBLIC_DEFAULT_INVITE_CODE || "HASHTAG-LEIPZIG",
+      epTitle: "Stötteritz Sessions",
+      epCoverStyle: "vinyl_amber",
     },
     profiles: [
       {
@@ -69,6 +72,16 @@ export function createInitialDemoState(): SongLabState {
             "2-3": { itemId: "sheep", placedAt: hoursAgo(12) },
           },
         },
+        flairState: {
+          xpSpent: 50,
+          unlockedThemes: ["studio_amber"],
+          activeTheme: "studio_amber",
+          unlockedTitles: [],
+          activeTitle: null,
+          unlockedFrames: ["none"],
+          activeFrame: "none",
+          unlockedKudos: [],
+        },
         createdAt: hoursAgo(240),
       },
       {
@@ -90,6 +103,16 @@ export function createInitialDemoState(): SongLabState {
             "1-2": { itemId: "cow", placedAt: hoursAgo(15) },
             "3-1": { itemId: "flowers", placedAt: hoursAgo(10) },
           },
+        },
+        flairState: {
+          xpSpent: 30,
+          unlockedThemes: ["studio_amber"],
+          activeTheme: "studio_amber",
+          unlockedTitles: ["Refrain-Architekt"],
+          activeTitle: "Refrain-Architekt",
+          unlockedFrames: ["none"],
+          activeFrame: "none",
+          unlockedKudos: [],
         },
         createdAt: hoursAgo(238),
       },
@@ -441,6 +464,20 @@ export function createInitialDemoState(): SongLabState {
         summary: "hat eine neue Song-Idee gestartet: „Zwischen den Zeilen“",
         xpAwarded: 40,
         createdAt: hoursAgo(20),
+      },
+    ],
+    bandRewards: DEFAULT_BAND_REWARDS.map((r) => ({ ...r })),
+    rewardRedemptions: [
+      {
+        id: "red-1",
+        rewardId: DEFAULT_BAND_REWARDS[0].id,
+        rewardTitle: DEFAULT_BAND_REWARDS[0].title,
+        rewardEmoji: DEFAULT_BAND_REWARDS[0].emoji,
+        xpCost: DEFAULT_BAND_REWARDS[0].xpCost,
+        redeemedBy: "user-admin",
+        status: "pending",
+        note: "Für die nächste Probe: Ein frischer Pop-Rock-Track zum Warmwerden!",
+        createdAt: hoursAgo(6),
       },
     ],
   };

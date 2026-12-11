@@ -269,8 +269,12 @@ export function normalizeFarmState(raw: unknown): FarmState {
   return { xpSpent, barnLevel, hasStage, tiles };
 }
 
-export function getAvailableFarmXp(totalXp: number, farm: FarmState): number {
-  return Math.max(0, totalXp - farm.xpSpent);
+export function getAvailableFarmXp(
+  totalXp: number,
+  farm: FarmState,
+  otherXpSpent = 0
+): number {
+  return Math.max(0, totalXp - farm.xpSpent - otherXpSpent);
 }
 
 export function countFarmAnimals(farm: FarmState): number {
@@ -335,7 +339,8 @@ export function buyAndPlaceItem(
   farm: FarmState,
   itemId: FarmItemId,
   key: string,
-  totalBandXp = 0
+  totalBandXp = 0,
+  otherXpSpent = 0
 ): FarmActionResult {
   const item = FARM_CATALOG[itemId];
   if (!item) return { ok: false, error: "Unbekanntes Farm-Item." };
@@ -360,7 +365,7 @@ export function buyAndPlaceItem(
       error: `Dein Stall ist voll (max. ${getMaxAnimals(farm)} Tiere). Baue zuerst den Stall aus!`,
     };
   }
-  const available = getAvailableFarmXp(totalXp, farm);
+  const available = getAvailableFarmXp(totalXp, farm, otherXpSpent);
   if (available < item.cost) {
     return {
       ok: false,
@@ -398,12 +403,16 @@ export function sellTileItem(farm: FarmState, key: string): FarmActionResult {
   };
 }
 
-export function upgradeBarn(totalXp: number, farm: FarmState): FarmActionResult {
+export function upgradeBarn(
+  totalXp: number,
+  farm: FarmState,
+  otherXpSpent = 0
+): FarmActionResult {
   const current = BARN_UPGRADES[farm.barnLevel];
   if (current.upgradeCost === null || farm.barnLevel >= 3) {
     return { ok: false, error: "Dein Stall hat bereits die höchste Stufe!" };
   }
-  const available = getAvailableFarmXp(totalXp, farm);
+  const available = getAvailableFarmXp(totalXp, farm, otherXpSpent);
   if (available < current.upgradeCost) {
     return {
       ok: false,
@@ -421,11 +430,15 @@ export function upgradeBarn(totalXp: number, farm: FarmState): FarmActionResult 
   };
 }
 
-export function buyBarnStage(totalXp: number, farm: FarmState): FarmActionResult {
+export function buyBarnStage(
+  totalXp: number,
+  farm: FarmState,
+  otherXpSpent = 0
+): FarmActionResult {
   if (farm.hasStage) {
     return { ok: false, error: "Du besitzt die Scheunen-Bühne bereits!" };
   }
-  const available = getAvailableFarmXp(totalXp, farm);
+  const available = getAvailableFarmXp(totalXp, farm, otherXpSpent);
   if (available < STAGE_UPGRADE_COST) {
     return {
       ok: false,

@@ -3,10 +3,13 @@ import type {
   AudioMarker,
   BadgeId,
   BandProfile,
+  BandReward,
+  EpCoverStyleId,
   Kudo,
   KudoKind,
   MediaAsset,
   MediaFileType,
+  RewardRedemption,
   SectionComment,
   SectionType,
   SectionVersion,
@@ -19,6 +22,11 @@ import type {
 import { CURRENT_SCHEMA_VERSION } from "@/lib/backup/types";
 import { normalizeFarmState } from "@/lib/farm";
 import { normalizeOnboardingState } from "@/lib/onboarding";
+import {
+  DEFAULT_BAND_REWARDS,
+  EP_COVER_STYLES,
+  normalizeFlairState,
+} from "@/lib/rewards";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -64,7 +72,14 @@ const VALID_SECTION_TYPES: SectionType[] = [
 
 const VALID_MEDIA_TYPES: MediaFileType[] = ["audio", "pdf", "text", "musicxml"];
 
-const VALID_KUDO_KINDS: KudoKind[] = ["fire_line", "fat_groove", "goosebumps"];
+const VALID_KUDO_KINDS: KudoKind[] = [
+  "fire_line",
+  "fat_groove",
+  "goosebumps",
+  "danceable",
+  "earworm",
+  "brass_power",
+];
 
 const VALID_BADGES: BadgeId[] = [
   "spark_starter",
@@ -166,12 +181,26 @@ export function migrateAndNormalizeBackupData(
 
   // 2. Band-Einstellungen normalisieren
   const rawSettings = (pick(working, "settings", "band_settings") ?? {}) as UnknownRecord;
+  const rawEpStyle = asString(
+    pick(rawSettings, "epCoverStyle", "ep_cover_style"),
+    "vinyl_amber"
+  );
+  const validEpStyle: EpCoverStyleId = EP_COVER_STYLES.some(
+    (s) => s.id === rawEpStyle
+  )
+    ? (rawEpStyle as EpCoverStyleId)
+    : "vinyl_amber";
   const settings = {
     bandName: asString(pick(rawSettings, "bandName", "band_name"), "#Hashtag"),
     inviteCode: asString(
       pick(rawSettings, "inviteCode", "invite_code"),
       "HASHTAG-LEIPZIG"
     ),
+    epTitle: asString(
+      pick(rawSettings, "epTitle", "ep_title"),
+      "Stötteritz Sessions"
+    ),
+    epCoverStyle: validEpStyle,
   };
 
   // 3. Profile normalisieren
@@ -197,6 +226,7 @@ export function migrateAndNormalizeBackupData(
         true
       ),
       farmState: normalizeFarmState(pick(p, "farmState", "farm_state")),
+      flairState: normalizeFlairState(pick(p, "flairState", "flair_state")),
       onboardingState: normalizeOnboardingState(
         pick(p, "onboardingState", "onboarding_state")
       ),
@@ -460,6 +490,54 @@ export function migrateAndNormalizeBackupData(
     }
   );
 
+  // 13. Proberaum-Belohnungen & Einlösungen normalisieren
+  const rawRewards = asArray(pick(working, "bandRewards", "band_rewards"));
+  const bandRewards: BandReward[] =
+    rawRewards.length > 0
+      ? rawRewards.map((r, idx) => ({
+          id: asString(pick(r, "id"), `restored-reward-${idx}`),
+          title: asString(pick(r, "title"), "Band-Gutschein"),
+          description: asString(pick(r, "description"), ""),
+          emoji: asString(pick(r, "emoji"), "🎟️"),
+          xpCost: asNumber(pick(r, "xpCost", "xp_cost"), 50),
+          active: asBoolean(pick(r, "active"), true),
+          createdAt: asString(pick(r, "createdAt", "created_at"), nowIso),
+        }))
+      : DEFAULT_BAND_REWARDS.map((r) => ({ ...r }));
+
+  const validRewardIds = new Set(bandRewards.map((r) => r.id));
+  const rewardRedemptions: RewardRedemption[] = asArray(
+    pick(working, "rewardRedemptions", "reward_redemptions")
+  ).map((rd, idx) => {
+    const rawRewardId = pick(rd, "rewardId", "reward_id");
+    const rawFulfilledBy = pick(rd, "fulfilledBy", "fulfilled_by");
+    return {
+      id: asString(pick(rd, "id"), `restored-redemption-${idx}`),
+      rewardId:
+        typeof rawRewardId === "string" && validRewardIds.has(rawRewardId)
+          ? rawRewardId
+          : null,
+      rewardTitle: asString(
+        pick(rd, "rewardTitle", "reward_title"),
+        "Band-Gutschein"
+      ),
+      rewardEmoji: asString(pick(rd, "rewardEmoji", "reward_emoji"), "🎟️"),
+      xpCost: asNumber(pick(rd, "xpCost", "xp_cost"), 50),
+      redeemedBy: resolveUserId(pick(rd, "redeemedBy", "redeemed_by")),
+      status: pick(rd, "status") === "fulfilled" ? "fulfilled" : "pending",
+      note: asString(pick(rd, "note"), ""),
+      fulfilledBy:
+        typeof rawFulfilledBy === "string"
+          ? resolveUserId(rawFulfilledBy)
+          : undefined,
+      fulfilledAt:
+        typeof pick(rd, "fulfilledAt", "fulfilled_at") === "string"
+          ? asString(pick(rd, "fulfilledAt", "fulfilled_at"))
+          : undefined,
+      createdAt: asString(pick(rd, "createdAt", "created_at"), nowIso),
+    };
+  });
+
   if (droppedOrphans > 0) {
     warnings.push(
       `${droppedOrphans} verwaiste Datensätze ohne gültigen Song-/Abschnittsbezug wurden sicher bereinigt.`
@@ -479,6 +557,8 @@ export function migrateAndNormalizeBackupData(
       quests,
       kudos,
       activities,
+      bandRewards,
+      rewardRedemptions,
     },
     migrationsApplied,
     warnings,

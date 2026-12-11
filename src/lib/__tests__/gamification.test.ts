@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   applyXpDeductions,
   BADGES,
+  BASE_KUDO_KINDS,
   calculateKudoRemovalXp,
   calculateMediaDeletionXp,
   calculateSectionDeletionXp,
@@ -54,10 +55,18 @@ describe("Gamification Engine", () => {
       "live_ready",
     ]);
     expect(Object.keys(SECTION_TYPE_META)).toContain("bridge");
+    expect(BASE_KUDO_KINDS).toEqual([
+      "fire_line",
+      "fat_groove",
+      "goosebumps",
+    ]);
     expect(Object.keys(KUDO_META)).toEqual([
       "fire_line",
       "fat_groove",
       "goosebumps",
+      "danceable",
+      "earworm",
+      "brass_power",
     ]);
   });
 

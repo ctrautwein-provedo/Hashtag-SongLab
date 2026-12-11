@@ -21,6 +21,11 @@ import {
 } from "@/lib/gamification";
 import { getNewlyUnlockedBandAnimals, normalizeFarmState } from "@/lib/farm";
 import {
+  createRewardRedemption,
+  DEFAULT_BAND_REWARDS,
+  normalizeFlairState,
+} from "@/lib/rewards";
+import {
   createInitialOnboardingState,
   normalizeOnboardingState,
   restartOnboarding,
@@ -35,11 +40,15 @@ import type {
   AudioMarker,
   BadgeId,
   BandProfile,
+  BandReward,
+  EpCoverStyleId,
   FarmState,
+  FlairState,
   KudoKind,
   MediaAsset,
   MediaFileType,
   OnboardingState,
+  RewardRedemption,
   SectionComment,
   SectionType,
   SectionVersion,
@@ -84,7 +93,21 @@ interface SongLabContextValue {
     patch: Partial<Pick<BandProfile, "displayName" | "instruments" | "emailNotifications" | "role">>
   ) => Promise<void>;
   updateFarmState: (nextFarm: FarmState) => Promise<void>;
+  updateFlairState: (nextFlair: FlairState) => Promise<void>;
   updateOnboardingState: (next: OnboardingState) => Promise<void>;
+  redeemReward: (rewardId: string, note?: string) => Promise<void>;
+  fulfillRedemption: (redemptionId: string) => Promise<void>;
+  createBandReward: (input: {
+    title: string;
+    description: string;
+    emoji: string;
+    xpCost: number;
+  }) => Promise<void>;
+  deleteBandReward: (rewardId: string) => Promise<void>;
+  updateEpSettings: (
+    epTitle: string,
+    epCoverStyle: EpCoverStyleId
+  ) => Promise<void>;
   helpWizardOpen: boolean;
   openHelpWizard: (restart?: boolean) => Promise<void>;
   closeHelpWizard: () => void;
@@ -230,7 +253,23 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
-          setState(JSON.parse(raw) as SongLabState);
+          const parsed = JSON.parse(raw) as Partial<SongLabState>;
+          const defaults = createInitialDemoState();
+          setState({
+            ...defaults,
+            ...parsed,
+            settings: {
+              ...defaults.settings,
+              ...(parsed.settings ?? {}),
+            },
+            bandRewards:
+              Array.isArray(parsed.bandRewards) && parsed.bandRewards.length > 0
+                ? parsed.bandRewards
+                : defaults.bandRewards,
+            rewardRedemptions: Array.isArray(parsed.rewardRedemptions)
+              ? parsed.rewardRedemptions
+              : [],
+          });
         }
         const savedUser = localStorage.getItem(USER_STORAGE_KEY);
         if (savedUser === "__logged_out__") {
@@ -304,6 +343,8 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           questsRes,
           kudosRes,
           activitiesRes,
+          rewardsRes,
+          redemptionsRes,
         ] = await Promise.all([
           supabase.from("band_settings").select("*").single(),
           supabase.from("profiles").select("*").order("created_at"),
@@ -316,6 +357,8 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           supabase.from("song_quests").select("*").order("created_at", { ascending: false }),
           supabase.from("kudos").select("*"),
           supabase.from("activities").select("*").order("created_at", { ascending: false }).limit(50),
+          supabase.from("band_rewards").select("*").order("xp_cost"),
+          supabase.from("reward_redemptions").select("*").order("created_at", { ascending: false }),
         ]);
 
         setState({
@@ -323,8 +366,15 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             ? {
                 bandName: settingsRes.data.band_name,
                 inviteCode: settingsRes.data.invite_code,
+                epTitle: settingsRes.data.ep_title ?? "Stötteritz Sessions",
+                epCoverStyle: settingsRes.data.ep_cover_style ?? "vinyl_amber",
               }
-            : { bandName: "#Hashtag", inviteCode: "HASHTAG-LEIPZIG" },
+            : {
+                bandName: "#Hashtag",
+                inviteCode: "HASHTAG-LEIPZIG",
+                epTitle: "Stötteritz Sessions",
+                epCoverStyle: "vinyl_amber",
+              },
           profiles: (profilesRes.data ?? []).map((p) => ({
             id: p.id,
             displayName: p.display_name,
@@ -336,6 +386,7 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             badges: p.badges ?? [],
             emailNotifications: p.email_notifications ?? true,
             farmState: normalizeFarmState(p.farm_state),
+            flairState: normalizeFlairState(p.flair_state),
             onboardingState: normalizeOnboardingState(p.onboarding_state),
             createdAt: p.created_at,
           })),
@@ -437,6 +488,31 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
             summary: a.summary,
             xpAwarded: a.xp_awarded,
             createdAt: a.created_at,
+          })),
+          bandRewards:
+            rewardsRes.data && rewardsRes.data.length > 0
+              ? rewardsRes.data.map((r) => ({
+                  id: r.id,
+                  title: r.title,
+                  description: r.description ?? "",
+                  emoji: r.emoji ?? "🎟️",
+                  xpCost: r.xp_cost ?? 50,
+                  active: r.active ?? true,
+                  createdAt: r.created_at,
+                }))
+              : DEFAULT_BAND_REWARDS.map((r) => ({ ...r })),
+          rewardRedemptions: (redemptionsRes.data ?? []).map((rd) => ({
+            id: rd.id,
+            rewardId: rd.reward_id ?? null,
+            rewardTitle: rd.reward_title,
+            rewardEmoji: rd.reward_emoji ?? "🎟️",
+            xpCost: rd.xp_cost ?? 0,
+            redeemedBy: rd.redeemed_by,
+            status: rd.status === "fulfilled" ? "fulfilled" : "pending",
+            note: rd.note ?? "",
+            fulfilledBy: rd.fulfilled_by ?? undefined,
+            fulfilledAt: rd.fulfilled_at ?? undefined,
+            createdAt: rd.created_at,
           })),
         });
       } catch (err) {
@@ -834,6 +910,206 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [currentUser, isDemoMode]
+  );
+
+  const updateFlairState = useCallback(
+    async (nextFlair: FlairState) => {
+      if (!currentUser) return;
+      setState((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) =>
+          p.id === currentUser.id ? { ...p, flairState: nextFlair } : p
+        ),
+      }));
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("profiles")
+          .update({ flair_state: nextFlair })
+          .eq("id", currentUser.id);
+      }
+    },
+    [currentUser, isDemoMode]
+  );
+
+  const redeemReward = useCallback(
+    async (rewardId: string, note = "") => {
+      if (!currentUser) return;
+      const reward = state.bandRewards.find((r) => r.id === rewardId);
+      if (!reward) return;
+
+      const res = createRewardRedemption(currentUser, reward, note, makeId());
+      if (!res.ok || !res.nextFlair || !res.redemption) {
+        pushToast("Einlösung nicht möglich", res.error);
+        return;
+      }
+
+      const { nextFlair, redemption } = res;
+      const newActivity: ActivityItem = {
+        id: makeId(),
+        actorId: currentUser.id,
+        actionType: "reward_redeemed",
+        summary: `hat den Gutschein „${reward.emoji} ${reward.title}“ eingelöst!`,
+        xpAwarded: 0,
+        createdAt: redemption.createdAt,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) =>
+          p.id === currentUser.id ? { ...p, flairState: nextFlair } : p
+        ),
+        rewardRedemptions: [redemption, ...prev.rewardRedemptions],
+        activities: [newActivity, ...prev.activities].slice(0, 60),
+      }));
+
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("profiles")
+          .update({ flair_state: nextFlair })
+          .eq("id", currentUser.id);
+        await supabase?.from("reward_redemptions").insert({
+          id: redemption.id,
+          reward_id: redemption.rewardId,
+          reward_title: redemption.rewardTitle,
+          reward_emoji: redemption.rewardEmoji,
+          xp_cost: redemption.xpCost,
+          redeemed_by: redemption.redeemedBy,
+          status: redemption.status,
+          note: redemption.note,
+          created_at: redemption.createdAt,
+        });
+        await supabase?.from("activities").insert({
+          id: newActivity.id,
+          song_id: null,
+          actor_id: newActivity.actorId,
+          action_type: newActivity.actionType,
+          summary: newActivity.summary,
+          xp_awarded: 0,
+        });
+      }
+
+      pushToast(
+        `${reward.emoji} Gutschein eingelöst!`,
+        `„${reward.title}“ wartet auf die nächste Probe (-${reward.xpCost} freie XP).`
+      );
+    },
+    [currentUser, state.bandRewards, isDemoMode, pushToast]
+  );
+
+  const fulfillRedemption = useCallback(
+    async (redemptionId: string) => {
+      if (!currentUser || currentUser.role !== "admin") return;
+      const now = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        rewardRedemptions: prev.rewardRedemptions.map((r) =>
+          r.id === redemptionId
+            ? {
+                ...r,
+                status: "fulfilled",
+                fulfilledBy: currentUser.id,
+                fulfilledAt: now,
+              }
+            : r
+        ),
+      }));
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("reward_redemptions")
+          .update({
+            status: "fulfilled",
+            fulfilled_by: currentUser.id,
+            fulfilled_at: now,
+          })
+          .eq("id", redemptionId);
+      }
+      pushToast("Gutschein als eingelöst abgehakt ✅");
+    },
+    [currentUser, isDemoMode, pushToast]
+  );
+
+  const createBandReward = useCallback(
+    async (input: {
+      title: string;
+      description: string;
+      emoji: string;
+      xpCost: number;
+    }) => {
+      if (!currentUser || currentUser.role !== "admin") return;
+      const reward: BandReward = {
+        id: makeId(),
+        title: input.title.trim(),
+        description: input.description.trim(),
+        emoji: input.emoji.trim() || "🎟️",
+        xpCost: Math.max(5, Math.round(input.xpCost)),
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        bandRewards: [...prev.bandRewards, reward],
+      }));
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase?.from("band_rewards").insert({
+          id: reward.id,
+          title: reward.title,
+          description: reward.description,
+          emoji: reward.emoji,
+          xp_cost: reward.xpCost,
+          active: true,
+        });
+      }
+      pushToast(`Neuer Gutschein „${reward.title}“ erstellt`);
+    },
+    [currentUser, isDemoMode, pushToast]
+  );
+
+  const deleteBandReward = useCallback(
+    async (rewardId: string) => {
+      if (!currentUser || currentUser.role !== "admin") return;
+      setState((prev) => ({
+        ...prev,
+        bandRewards: prev.bandRewards.filter((r) => r.id !== rewardId),
+      }));
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase?.from("band_rewards").delete().eq("id", rewardId);
+      }
+      pushToast("Gutschein entfernt");
+    },
+    [currentUser, isDemoMode, pushToast]
+  );
+
+  const updateEpSettings = useCallback(
+    async (epTitle: string, epCoverStyle: EpCoverStyleId) => {
+      if (!currentUser || currentUser.role !== "admin") return;
+      const cleanTitle = epTitle.trim() || "Stötteritz Sessions";
+      setState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          epTitle: cleanTitle,
+          epCoverStyle,
+        },
+      }));
+      if (!isDemoMode) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("band_settings")
+          .update({
+            ep_title: cleanTitle,
+            ep_cover_style: epCoverStyle,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", 1);
+      }
+      pushToast("Band-EP aktualisiert 📀");
+    },
+    [currentUser, isDemoMode, pushToast]
   );
 
   const updateOnboardingState = useCallback(
@@ -1970,6 +2246,15 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         id: ensureUuid(a.id),
         songId: a.songId ? ensureUuid(a.songId) : undefined,
       }));
+      restored.bandRewards = restored.bandRewards.map((r) => ({
+        ...r,
+        id: ensureUuid(r.id),
+      }));
+      restored.rewardRedemptions = restored.rewardRedemptions.map((rd) => ({
+        ...rd,
+        id: ensureUuid(rd.id),
+        rewardId: rd.rewardId ? ensureUuid(rd.rewardId) : null,
+      }));
 
       // Dateien frisch in das aktuelle Storage-Pfadschema hochladen
       const uploadedMediaRows: {
@@ -2041,6 +2326,8 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
           .neq("id", "00000000-0000-0000-0000-000000000000");
       };
 
+      await deleteAllFrom("reward_redemptions");
+      await deleteAllFrom("band_rewards");
       await deleteAllFrom("audio_markers");
       await deleteAllFrom("kudos");
       await deleteAllFrom("song_quests");
@@ -2057,6 +2344,8 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         .update({
           band_name: restored.settings.bandName,
           invite_code: restored.settings.inviteCode,
+          ep_title: restored.settings.epTitle ?? "Stötteritz Sessions",
+          ep_cover_style: restored.settings.epCoverStyle ?? "vinyl_amber",
           updated_at: new Date().toISOString(),
         })
         .eq("id", 1);
@@ -2071,6 +2360,9 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
               xp: p.xp,
               badges: p.badges,
               email_notifications: p.emailNotifications,
+              farm_state: p.farmState ?? {},
+              flair_state: p.flairState ?? {},
+              onboarding_state: p.onboardingState ?? {},
             })
             .eq("id", p.id);
         }
@@ -2207,6 +2499,38 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      if (restored.bandRewards.length > 0) {
+        await supabase.from("band_rewards").insert(
+          restored.bandRewards.map((r) => ({
+            id: r.id,
+            title: r.title,
+            description: r.description,
+            emoji: r.emoji,
+            xp_cost: r.xpCost,
+            active: r.active,
+            created_at: r.createdAt,
+          }))
+        );
+      }
+
+      if (restored.rewardRedemptions.length > 0) {
+        await supabase.from("reward_redemptions").insert(
+          restored.rewardRedemptions.map((rd) => ({
+            id: rd.id,
+            reward_id: rd.rewardId,
+            reward_title: rd.rewardTitle,
+            reward_emoji: rd.rewardEmoji,
+            xp_cost: rd.xpCost,
+            redeemed_by: mapUser(rd.redeemedBy),
+            status: rd.status,
+            note: rd.note,
+            fulfilled_by: rd.fulfilledBy ? mapUser(rd.fulfilledBy) : null,
+            fulfilled_at: rd.fulfilledAt ?? null,
+            created_at: rd.createdAt,
+          }))
+        );
+      }
+
       setState(restored);
       pushToast(
         "Backup erfolgreich in Supabase wiederhergestellt! ✅",
@@ -2232,7 +2556,13 @@ export function SongLabProvider({ children }: { children: React.ReactNode }) {
         logout,
         updateProfile,
         updateFarmState,
+        updateFlairState,
         updateOnboardingState,
+        redeemReward,
+        fulfillRedemption,
+        createBandReward,
+        deleteBandReward,
+        updateEpSettings,
         helpWizardOpen,
         openHelpWizard,
         closeHelpWizard,

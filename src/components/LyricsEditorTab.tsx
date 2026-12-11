@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import { KUDO_META, SECTION_TYPE_META } from "@/lib/gamification";
+import { getUnlockedKudoKinds } from "@/lib/rewards";
 import { ChordProRenderer } from "@/components/ChordProRenderer";
 import type { KudoKind, SectionType, SongSection } from "@/types/songlab";
 
@@ -374,7 +375,21 @@ export function LyricsEditorTab({ songId }: LyricsEditorTabProps) {
                 {/* Fußzeile: Kudos & Kommentare/Vorschläge */}
                 <div className="mt-4 pt-3 border-t border-stone-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {(Object.keys(KUDO_META) as KudoKind[]).map((kind) => {
+                    {(() => {
+                      const unlockedSet = new Set(
+                        getUnlockedKudoKinds(currentUser?.flairState)
+                      );
+                      return (Object.keys(KUDO_META) as KudoKind[]).filter(
+                        (kind) =>
+                          unlockedSet.has(kind) ||
+                          state.kudos.some(
+                            (k) =>
+                              k.targetType === "section" &&
+                              k.targetId === sec.id &&
+                              k.kind === kind
+                          )
+                      );
+                    })().map((kind) => {
                       const meta = KUDO_META[kind];
                       const matches = state.kudos.filter(
                         (k) =>

@@ -33,6 +33,7 @@ import {
   upgradeBarn,
 } from "@/lib/farm";
 import { getBandLevel } from "@/lib/gamification";
+import { getOtherXpSpentForFarm } from "@/lib/rewards";
 import type { FarmItemId } from "@/types/songlab";
 
 export function FarmGameView() {
@@ -69,7 +70,8 @@ export function FarmGameView() {
 
   const isOwnFarm = viewedProfile.id === currentUser.id;
   const farm = normalizeFarmState(viewedProfile.farmState);
-  const availableXp = getAvailableFarmXp(viewedProfile.xp, farm);
+  const otherXpSpent = getOtherXpSpentForFarm(viewedProfile);
+  const availableXp = getAvailableFarmXp(viewedProfile.xp, farm, otherXpSpent);
   const animalCount = countFarmAnimals(farm);
   const maxAnimals = getMaxAnimals(farm);
   const barnInfo = BARN_UPGRADES[farm.barnLevel];
@@ -127,7 +129,8 @@ export function FarmGameView() {
       farm,
       itemId,
       targetKey,
-      totalBandXp
+      totalBandXp,
+      otherXpSpent
     );
     if (!res.ok || !res.nextState) {
       pushToast("Nicht möglich", res.error);
@@ -162,7 +165,7 @@ export function FarmGameView() {
 
   const handleUpgradeBarn = async () => {
     if (!isOwnFarm) return;
-    const res = upgradeBarn(currentUser.xp, farm);
+    const res = upgradeBarn(currentUser.xp, farm, otherXpSpent);
     if (!res.ok || !res.nextState) {
       pushToast("Upgrade nicht möglich", res.error);
       return;
@@ -177,7 +180,7 @@ export function FarmGameView() {
 
   const handleBuyStage = async () => {
     if (!isOwnFarm) return;
-    const res = buyBarnStage(currentUser.xp, farm);
+    const res = buyBarnStage(currentUser.xp, farm, otherXpSpent);
     if (!res.ok || !res.nextState) {
       pushToast("Upgrade nicht möglich", res.error);
       return;

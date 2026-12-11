@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import { BAND_INSTRUMENTS, KUDO_META } from "@/lib/gamification";
+import { getUnlockedKudoKinds } from "@/lib/rewards";
 import { WaveformPlayer } from "@/components/WaveformPlayer";
 import { MusicXmlViewer } from "@/components/MusicXmlViewer";
 import type { KudoKind, MediaFileType } from "@/types/songlab";
@@ -586,7 +587,21 @@ export function MediaHubTab({ songId }: MediaHubTabProps) {
 
                 {/* Kudos für Musik-Ideen */}
                 <div className="pt-2 border-t border-stone-100 dark:border-zinc-800 flex flex-wrap gap-1.5">
-                  {(Object.keys(KUDO_META) as KudoKind[]).map((kind) => {
+                  {(() => {
+                    const unlockedSet = new Set(
+                      getUnlockedKudoKinds(currentUser?.flairState)
+                    );
+                    return (Object.keys(KUDO_META) as KudoKind[]).filter(
+                      (kind) =>
+                        unlockedSet.has(kind) ||
+                        state.kudos.some(
+                          (k) =>
+                            k.targetType === "media" &&
+                            k.targetId === item.id &&
+                            k.kind === kind
+                        )
+                    );
+                  })().map((kind) => {
                     const meta = KUDO_META[kind];
                     const matches = state.kudos.filter(
                       (k) =>

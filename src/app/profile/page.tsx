@@ -20,6 +20,7 @@ import {
   normalizeOnboardingState,
   TOTAL_WIZARD_STEPS,
 } from "@/lib/onboarding";
+import { getAvatarFrameClass, normalizeFlairState } from "@/lib/rewards";
 import { BackupManager } from "@/components/BackupManager";
 import type { BadgeId } from "@/types/songlab";
 
@@ -91,7 +92,7 @@ export default function ProfilePage() {
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-4">
             <div
-              className="w-14 h-14 rounded-2xl text-white text-xl font-bold flex items-center justify-center shadow-lg"
+              className={`w-14 h-14 rounded-2xl text-white text-xl font-bold flex items-center justify-center shadow-lg ${getAvatarFrameClass(normalizeFlairState(currentUser.flairState).activeFrame)}`}
               style={{ backgroundColor: currentUser.avatarColor }}
             >
               {currentUser.displayName.slice(0, 2).toUpperCase()}
@@ -105,6 +106,11 @@ export default function ProfilePage() {
                   </span>
                 )}
               </h1>
+              {normalizeFlairState(currentUser.flairState).activeTitle && (
+                <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                  ✨ {normalizeFlairState(currentUser.flairState).activeTitle}
+                </div>
+              )}
               <p className="text-sm text-stone-500 dark:text-zinc-400">
                 {currentUser.email} ·{" "}
                 <strong className="text-amber-600 dark:text-amber-400">
@@ -278,7 +284,7 @@ export default function ProfilePage() {
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div
-                  className="w-10 h-10 rounded-xl text-white text-xs font-bold flex items-center justify-center shrink-0"
+                  className={`w-10 h-10 rounded-xl text-white text-xs font-bold flex items-center justify-center shrink-0 ${getAvatarFrameClass(normalizeFlairState(member.flairState).activeFrame)}`}
                   style={{ backgroundColor: member.avatarColor }}
                 >
                   {member.displayName.slice(0, 2).toUpperCase()}
@@ -290,6 +296,11 @@ export default function ProfilePage() {
                       <Shield className="w-3.5 h-3.5 text-amber-500" />
                     )}
                   </div>
+                  {normalizeFlairState(member.flairState).activeTitle && (
+                    <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate">
+                      {normalizeFlairState(member.flairState).activeTitle}
+                    </div>
+                  )}
                   <div className="text-xs text-stone-500 dark:text-zinc-400 truncate">
                     {member.instruments.join(", ") || "Bandmitglied"}
                   </div>

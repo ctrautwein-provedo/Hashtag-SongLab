@@ -17,7 +17,68 @@ export type SectionType =
 
 export type MediaFileType = "audio" | "pdf" | "text" | "musicxml";
 
-export type KudoKind = "fire_line" | "fat_groove" | "goosebumps";
+export type KudoKind =
+  | "fire_line"
+  | "fat_groove"
+  | "goosebumps"
+  | "danceable"
+  | "earworm"
+  | "brass_power";
+
+export type AppAccentThemeId =
+  | "studio_amber"
+  | "neon_concert"
+  | "retro_cassette"
+  | "summer_stoetteritz"
+  | "midnight_studio";
+
+export type AvatarFrameId =
+  | "none"
+  | "gold_ring"
+  | "vinyl_glow"
+  | "neon_pulse"
+  | "rainbow_jam";
+
+export type EpCoverStyleId =
+  | "vinyl_amber"
+  | "neon_stage"
+  | "sunset_stoetteritz"
+  | "midnight_acoustic";
+
+export interface FlairState {
+  xpSpent: number;
+  unlockedThemes: AppAccentThemeId[];
+  activeTheme: AppAccentThemeId;
+  unlockedTitles: string[];
+  activeTitle: string | null;
+  unlockedFrames: AvatarFrameId[];
+  activeFrame: AvatarFrameId;
+  unlockedKudos: KudoKind[];
+}
+
+export interface BandReward {
+  id: string;
+  title: string;
+  description: string;
+  emoji: string;
+  xpCost: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface RewardRedemption {
+  id: string;
+  rewardId: string | null;
+  rewardTitle: string;
+  rewardEmoji: string;
+  xpCost: number;
+  redeemedBy: string;
+  status: "pending" | "fulfilled";
+  note: string;
+  fulfilledBy?: string;
+  fulfilledAt?: string;
+  createdAt: string;
+}
 
 export type BadgeId =
   | "spark_starter"
@@ -75,6 +136,7 @@ export interface BandProfile {
   badges: BadgeId[];
   emailNotifications: boolean;
   farmState?: FarmState;
+  flairState?: FlairState;
   onboardingState?: OnboardingState;
   createdAt: string;
 }
@@ -190,6 +252,8 @@ export interface ActivityItem {
 export interface BandSettings {
   bandName: string;
   inviteCode: string;
+  epTitle?: string;
+  epCoverStyle?: EpCoverStyleId;
 }
 
 export interface SongLabState {
@@ -204,4 +268,6 @@ export interface SongLabState {
   quests: SongQuest[];
   kudos: Kudo[];
   activities: ActivityItem[];
+  bandRewards: BandReward[];
+  rewardRedemptions: RewardRedemption[];
 }
