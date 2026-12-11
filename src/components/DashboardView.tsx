@@ -17,6 +17,7 @@ import { useSongLab } from "@/context/SongLabContext";
 import { getBandLevel, SONG_STATUS_META } from "@/lib/gamification";
 import type { SongStatus } from "@/types/songlab";
 import { NewSongModal } from "@/components/NewSongModal";
+import { stripMarkdown } from "@/components/RichTextRenderer";
 
 const STATUS_ORDER: SongStatus[] = [
   "spark",
@@ -220,7 +221,7 @@ export function DashboardView() {
                         {song.title}
                       </h2>
                       <p className="text-sm text-stone-600 dark:text-zinc-400 mt-1.5 line-clamp-3">
-                        {song.idea || "Noch keine Beschreibung – öffne den Song zum Mitbauen!"}
+                        {stripMarkdown(song.idea) || "Noch keine Beschreibung – öffne den Song zum Mitbauen!"}
                       </p>
 
                       <div className="flex flex-wrap gap-1.5 mt-3">

@@ -19,6 +19,8 @@ import { SONG_STATUS_META } from "@/lib/gamification";
 import { LyricsEditorTab } from "@/components/LyricsEditorTab";
 import { MediaHubTab } from "@/components/MediaHubTab";
 import { QuestsDiscussionTab } from "@/components/QuestsDiscussionTab";
+import { RichTextEditor } from "@/components/RichTextEditor";
+import { RichTextRenderer } from "@/components/RichTextRenderer";
 import type { SongStatus } from "@/types/songlab";
 
 const STATUS_OPTIONS: SongStatus[] = [
@@ -221,12 +223,11 @@ export default function SongDetailPage() {
                   onChange={(e) => setDraftTitle(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 font-bold text-lg"
                 />
-                <textarea
-                  rows={2}
+                <RichTextEditor
+                  rows={4}
                   value={draftIdea}
-                  onChange={(e) => setDraftIdea(e.target.value)}
-                  placeholder="Idee / Botschaft..."
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm"
+                  onChange={setDraftIdea}
+                  placeholder="Idee / Botschaft formatieren..."
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <input
@@ -244,12 +245,12 @@ export default function SongDetailPage() {
                     className="px-3 py-2 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs"
                   />
                 </div>
-                <textarea
-                  rows={2}
+                <RichTextEditor
+                  rows={3}
+                  compact
                   value={draftNotes}
-                  onChange={(e) => setDraftNotes(e.target.value)}
+                  onChange={setDraftNotes}
                   placeholder="Notizen / Referenzen..."
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-xs"
                 />
                 <div className="flex gap-2">
                   <button
@@ -291,9 +292,9 @@ export default function SongDetailPage() {
                   </button>
                 </div>
                 {song.idea && (
-                  <p className="text-sm text-stone-600 dark:text-zinc-300 leading-relaxed">
-                    {song.idea}
-                  </p>
+                  <div className="pt-1">
+                    <RichTextRenderer content={song.idea} />
+                  </div>
                 )}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {song.genres.map((g) => (
@@ -324,11 +325,11 @@ export default function SongDetailPage() {
                   )}
                 </div>
                 {song.notes && (
-                  <div className="mt-2 rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200/70 dark:border-zinc-800 p-3 text-xs text-stone-600 dark:text-zinc-400">
-                    <strong className="text-stone-800 dark:text-zinc-200">
-                      Notizen:
-                    </strong>{" "}
-                    {song.notes}
+                  <div className="mt-2 rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200/70 dark:border-zinc-800 p-3 space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                      Notizen & Referenzen
+                    </div>
+                    <RichTextRenderer content={song.notes} compact />
                   </div>
                 )}
               </>

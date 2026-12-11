@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { X, Sparkles } from "lucide-react";
 import { useSongLab } from "@/context/SongLabContext";
 import { GENRE_SUGGESTIONS, VIBE_SUGGESTIONS } from "@/lib/gamification";
+import { RichTextEditor } from "@/components/RichTextEditor";
 
 interface NewSongModalProps {
   open: boolean;
@@ -109,12 +110,11 @@ export function NewSongModal({ open, onClose }: NewSongModalProps) {
             <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400 mb-1.5">
               Die Idee / Botschaft
             </label>
-            <textarea
-              rows={3}
+            <RichTextEditor
+              rows={4}
               value={idea}
-              onChange={(e) => setIdea(e.target.value)}
-              placeholder="Worum geht's im Song? Welche Stimmung oder Geschichte steckt dahinter?"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              onChange={setIdea}
+              placeholder="Worum geht's im Song? Nutze die Toolbar für Fett, Listen, Zitate oder Links..."
             />
           </div>
 
@@ -208,12 +208,12 @@ export function NewSongModal({ open, onClose }: NewSongModalProps) {
             <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400 mb-1.5">
               Notizen / Referenzen (optional)
             </label>
-            <textarea
-              rows={2}
+            <RichTextEditor
+              rows={3}
+              compact
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={setNotes}
               placeholder="z. B. Instrumenten-Ideen, Links zu Referenz-Songs, Dynamik..."
-              className="w-full px-3.5 py-2 rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
             />
           </div>
 
